@@ -1,0 +1,169 @@
+{
+  "_id": "ooddkTechSwpChg5",
+  "_key": "!items!ooddkTechSwpChg5",
+  "name": "Sweeping Charge",
+  "type": "feat",
+  "img": "icons/skills/melee/blade-tip-chipped-blood-red.webp",
+  "system": {
+    "description": {
+      "value": "<p><em>Mounted Technique</em></p><p>When you order your mount to take the Dash action, you can deal damage equal to your Dexterity or Strength modifier to each creature that comes within range of your equipped melee weapon through the rest of your mount's movement. A creature can only take damage in this manner once per turn.</p><p><em>You can gain the benefits of only one mounted technique each turn. Your mounted techniques can only be used with a controlled mount.</em></p>",
+      "chat": ""
+    },
+    "identifier": "sweeping-charge",
+    "source": {
+      "rules": "2024",
+      "revision": 1,
+      "custom": "Odyssey of the Dragonlords",
+      "book": "Odyssey of the Dragonlords",
+      "page": "251",
+      "license": ""
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Dragon Knight",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {
+      "ooddkActvSwpCh01": {
+        "_id": "ooddkActvSwpCh01",
+        "type": "damage",
+        "name": "Sweeping Charge",
+        "img": "icons/skills/melee/blade-tip-chipped-blood-red.webp",
+        "sort": 0,
+        "activation": {
+          "type": "special",
+          "value": null,
+          "override": false,
+          "condition": "When you order your mount to take the Dash action"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": [
+            {
+              "type": "itemUses",
+              "target": "feat:mounted-techniques",
+              "value": "1",
+              "scaling": {}
+            }
+          ]
+        },
+        "description": {
+          "chatFlavor": "Deal damage equal to your Strength or Dexterity modifier to each creature that comes within reach of your equipped melee weapon during the rest of your mount's movement (once per creature per turn).",
+          "value": ""
+        },
+        "duration": {
+          "units": "turn",
+          "value": "1",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "spec",
+          "special": "Equipped melee weapon reach"
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "",
+            "type": "creature",
+            "special": "Each creature entering your melee reach during mount's Dash"
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "damage": {
+          "critical": {
+            "allow": false,
+            "bonus": ""
+          },
+          "parts": [
+            {
+              "number": null,
+              "denomination": null,
+              "bonus": "",
+              "types": [],
+              "custom": {
+                "enabled": true,
+                "formula": "@dragonKnight.techniqueMod"
+              },
+              "modifiers": [],
+              "scaling": {
+                "mode": "",
+                "number": 1,
+                "formula": ""
+              }
+            }
+          ]
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "activityRole": "mounted-technique"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": null,
+  "sort": 500000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {
+    "ood-dragon-knight": {
+      "isMountedTechnique": true
+    }
+  },
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

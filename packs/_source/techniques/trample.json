@@ -1,0 +1,212 @@
+{
+  "_id": "ooddkTechTrmpl04",
+  "_key": "!items!ooddkTechTrmpl04",
+  "name": "Trample",
+  "type": "feat",
+  "img": "icons/skills/movement/feet-bladed-boots-fire.webp",
+  "system": {
+    "description": {
+      "value": "<p><em>Mounted Technique</em></p><p>When you order your mount to take the Dash action, you can move it through the space of one Large or smaller creature. It makes a Dexterity Saving Throw (DC 8 plus your mount's Strength modifier plus your Proficiency Bonus). <em>Success:</em> Your mount makes one melee attack against the creature. <em>Failure:</em> The creature has the Prone condition and your mount makes one melee attack against the creature.</p><p><em>You can gain the benefits of only one mounted technique each turn. Your mounted techniques can only be used with a controlled mount.</em></p>",
+      "chat": ""
+    },
+    "identifier": "trample",
+    "source": {
+      "rules": "2024",
+      "revision": 1,
+      "custom": "Odyssey of the Dragonlords",
+      "book": "Odyssey of the Dragonlords",
+      "page": "251",
+      "license": ""
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Dragon Knight",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {
+      "ooddkActvTrmpl01": {
+        "_id": "ooddkActvTrmpl01",
+        "type": "save",
+        "name": "Trample",
+        "img": "icons/skills/movement/feet-bladed-boots-fire.webp",
+        "sort": 0,
+        "activation": {
+          "type": "special",
+          "value": null,
+          "override": false,
+          "condition": "When you order your mount to take the Dash action and move through a Large or smaller creature's space"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": [
+            {
+              "type": "itemUses",
+              "target": "feat:mounted-techniques",
+              "value": "1",
+              "scaling": {}
+            }
+          ]
+        },
+        "description": {
+          "chatFlavor": "Success: Your mount makes one melee attack against the creature. Failure: The creature has the Prone condition and your mount makes one melee attack against the creature.",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [
+          {
+            "_id": "ooddkEffTrmPrn01",
+            "onSave": false,
+            "level": {
+              "min": null,
+              "max": null
+            },
+            "uuid": null
+          }
+        ],
+        "range": {
+          "override": false,
+          "units": "touch",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "1",
+            "type": "creature",
+            "special": "Large or smaller creature"
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "save": {
+          "ability": [
+            "dex"
+          ],
+          "dc": {
+            "calculation": "",
+            "formula": "8 + @steed.abilities.str.mod + @prof"
+          },
+          "bonus": "",
+          "visible": true
+        },
+        "damage": {
+          "onSave": "none",
+          "parts": []
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "activityRole": "trample"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [
+    {
+      "_id": "ooddkEffTrmPrn01",
+      "_key": "!items.effects!ooddkTechTrmpl04.ooddkEffTrmPrn01",
+      "name": "Prone",
+      "type": "base",
+      "img": "systems/dnd5e/icons/svg/statuses/prone.svg",
+      "origin": null,
+      "transfer": false,
+      "disabled": false,
+      "statuses": [
+        "prone"
+      ],
+      "showIcon": 1,
+      "start": null,
+      "duration": {
+        "value": null,
+        "units": "rounds",
+        "expiry": null,
+        "expired": false
+      },
+      "description": "<p>Knocked Prone by a Dragon Knight's Trample technique.</p>",
+      "tint": "#ffffff",
+      "sort": 0,
+      "folder": null,
+      "flags": {},
+      "system": {
+        "changes": [],
+        "rider": {
+          "statuses": []
+        },
+        "origin": {
+          "actor": null,
+          "behavior": null,
+          "effect": null,
+          "item": null,
+          "message": null
+        },
+        "conditions": "{}",
+        "magical": false
+      }
+    }
+  ],
+  "folder": null,
+  "sort": 400000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {
+    "ood-dragon-knight": {
+      "isMountedTechnique": true
+    }
+  },
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

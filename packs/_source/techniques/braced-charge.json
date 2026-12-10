@@ -1,0 +1,169 @@
+{
+  "_id": "ooddkTechBrcChg2",
+  "_key": "!items!ooddkTechBrcChg2",
+  "name": "Braced Charge",
+  "type": "feat",
+  "img": "icons/weapons/polearms/lance-jousting-brown.webp",
+  "system": {
+    "description": {
+      "value": "<p><em>Mounted Technique</em></p><p>When you order your mount to take the Dash action and hit a creature for the first time during that movement (minimum 10 feet) with a melee weapon that has the Reach property, the target takes extra damage equal to your Fighter level.</p><p><em>You can gain the benefits of only one mounted technique each turn. Your mounted techniques can only be used with a controlled mount.</em></p>",
+      "chat": ""
+    },
+    "identifier": "braced-charge",
+    "source": {
+      "rules": "2024",
+      "revision": 1,
+      "custom": "Odyssey of the Dragonlords",
+      "book": "Odyssey of the Dragonlords",
+      "page": "251",
+      "license": ""
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Dragon Knight",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {
+      "ooddkActvBrcCh01": {
+        "_id": "ooddkActvBrcCh01",
+        "type": "damage",
+        "name": "Braced Charge",
+        "img": "icons/weapons/polearms/lance-jousting-brown.webp",
+        "sort": 0,
+        "activation": {
+          "type": "special",
+          "value": null,
+          "override": false,
+          "condition": "When your mount Dashes (minimum 10 feet) and you hit a creature for the first time during that movement with a Reach melee weapon"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": [
+            {
+              "type": "itemUses",
+              "target": "feat:mounted-techniques",
+              "value": "1",
+              "scaling": {}
+            }
+          ]
+        },
+        "description": {
+          "chatFlavor": "Deal extra damage equal to your Fighter level on your first Reach melee weapon hit during your mount's Dash (minimum 10 feet).",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "spec",
+          "special": "Reach melee weapon"
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "1",
+            "type": "creature",
+            "special": ""
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "damage": {
+          "critical": {
+            "allow": false,
+            "bonus": ""
+          },
+          "parts": [
+            {
+              "number": null,
+              "denomination": null,
+              "bonus": "",
+              "types": [],
+              "custom": {
+                "enabled": true,
+                "formula": "@classes.fighter.levels"
+              },
+              "modifiers": [],
+              "scaling": {
+                "mode": "",
+                "number": 1,
+                "formula": ""
+              }
+            }
+          ]
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "activityRole": "mounted-technique"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": null,
+  "sort": 200000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {
+    "ood-dragon-knight": {
+      "isMountedTechnique": true
+    }
+  },
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

@@ -1,0 +1,312 @@
+{
+  "_id": "ooddkFeatSubTam2",
+  "_key": "!items!ooddkFeatSubTam2",
+  "name": "Subdue and Tame",
+  "type": "feat",
+  "img": "icons/environment/creatures/horse-tan.webp",
+  "system": {
+    "description": {
+      "value": "<p><em>Master of the Reins.</em> You gain proficiency and Expertise in the Animal Handling skill. If you are already proficient, you gain proficiency in another Fighter skill of your choice.</p><p><em>Subjugation.</em> When you reduce a Large sized Beast, or eligible Monstrosity or Dragon (see the Eligible Mounts table) to 0 Hit Points and choose to give it the Unconscious condition instead of killing it, you can attempt to tame the creature during its forced Short Rest. To successfully tame the creature, it must have an Intelligence of 5 or lower, lack a Fly speed, and you must make a successful Wisdom (Animal Handling) check against the required DC. The DC is equal to 8 plus the creature's CR. On a success the creature becomes your Tamed Steed. On a failure, the creature becomes hostile and tries to escape. You cannot attempt to tame this creature again. At level 7 you can tame creatures with a Fly Speed, but only at the level shown on the Eligible Mounts table.</p><h4>Eligible Mounts</h4><table><thead><tr><th>Fighter Level</th><th>Creature CR</th><th>Fly Speed</th><th>Eligible Monstrosities/Dragons</th></tr></thead><tbody><tr><td>3</td><td>1</td><td>No</td><td>—</td></tr><tr><td>5</td><td>2</td><td>No</td><td>—</td></tr><tr><td>7</td><td>3</td><td>Yes</td><td><strong>Giant Vulture, Hippogriff</strong></td></tr><tr><td>9</td><td>4</td><td>Yes</td><td><strong>Griffon, Young Zephyr Drake</strong></td></tr><tr><td>11</td><td>5</td><td>Yes</td><td><strong>Zephyr Drake</strong></td></tr><tr><td>13</td><td>6</td><td>Yes</td><td><strong>Wyvern</strong></td></tr></tbody></table><p>You can have only one creature as your Tamed Steed at a time. If you tame another creature, your previous Tamed Steed is no longer considered your Tamed Steed but remains Friendly toward you and you can stable it in a friendly settlement for 1 SP per day. Otherwise, the creature departs when it is able.</p><p><em>Tamed Steed in Combat.</em> Your Tamed Steed is an ally to you and your allies. In combat, it shares your Initiative count, and it functions as a controlled mount while you ride it (as defined in the rules on mounted combat). If you have the Incapacitated condition, the steed takes its turn immediately after yours and acts independently, focusing on protecting you.</p><p><em>Restoring your Tamed Steed.</em> If your Tamed Steed has been reduced to 0 Hit Points, but not killed outright, you can cause it to instead have 1 Hit Point and the Unconscious condition. After 1 minute, your Tamed Steed will recover to half of its Hit Points (rounded down) and no longer have the Unconscious condition. Once you use this feature, you can't do so again until you finish a Long Rest unless you expend a use of your Second Wind to restore your use of it (no action required).</p><p><em>Inherited Steed.</em> When you choose this subclass, you gain a loyal creature that is your Tamed Steed. Choose one of the following creatures:</p><ul><li><strong>Giant Lizard</strong></li><li><strong>Giant Seahorse</strong></li><li><strong>Warhorse</strong></li></ul><p>If your GM allows, you can choose another Beast with a CR of ½ or lower that doesn't have a Fly Speed.</p><aside class=\"note\"><h4>Bond of the Dragonlords</h4><p>A metallic dragon that you have been bonded with using the spell <em>Bond of the Dragonlords</em> can be used as your Tamed Steed for the abilities of this subclass.</p></aside>",
+      "chat": ""
+    },
+    "identifier": "subdue-and-tame",
+    "source": {
+      "rules": "2024",
+      "revision": 1,
+      "custom": "Odyssey of the Dragonlords",
+      "book": "Odyssey of the Dragonlords",
+      "page": "250",
+      "license": ""
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Dragon Knight",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "1",
+      "spent": 0,
+      "recovery": [
+        {
+          "period": "lr",
+          "type": "recoverAll"
+        }
+      ]
+    },
+    "activities": {
+      "ooddkActvSubjg01": {
+        "_id": "ooddkActvSubjg01",
+        "type": "utility",
+        "name": "Subjugation Attempt",
+        "img": "icons/environment/creatures/horse-tan.webp",
+        "sort": 0,
+        "activation": {
+          "type": "special",
+          "value": null,
+          "override": false,
+          "condition": "During the creature's forced Short Rest after knocking it Unconscious at 0 HP"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": []
+        },
+        "description": {
+          "chatFlavor": "Attempt to tame an eligible unconscious creature (Wisdom [Animal Handling] check, DC 8 + CR).",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "touch",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "1",
+            "type": "creature",
+            "special": "Eligible Large Beast, Monstrosity, or Dragon"
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "activityRole": "subjugation"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      },
+      "ooddkActvRestr02": {
+        "_id": "ooddkActvRestr02",
+        "type": "utility",
+        "name": "Restoring Your Tamed Steed",
+        "img": "icons/magic/life/heart-cross-strong-flame-purple-orange.webp",
+        "sort": 100000,
+        "activation": {
+          "type": "special",
+          "value": null,
+          "override": false,
+          "condition": "When your Tamed Steed is reduced to 0 Hit Points, but not killed outright"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": [
+            {
+              "type": "itemUses",
+              "target": "",
+              "value": "1",
+              "scaling": {}
+            }
+          ]
+        },
+        "description": {
+          "chatFlavor": "Your Tamed Steed drops to 1 HP and gains the Unconscious condition instead of 0 HP; after 1 minute it recovers to half its Hit Points (rounded down) and loses Unconscious.",
+          "value": ""
+        },
+        "duration": {
+          "units": "minute",
+          "value": "1",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "self",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "1",
+            "type": "creature",
+            "special": "Your Tamed Steed"
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "activityRole": "restore-steed"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      },
+      "ooddkActvRstSW03": {
+        "_id": "ooddkActvRstSW03",
+        "type": "utility",
+        "name": "Restore via Second Wind",
+        "img": "icons/magic/life/cross-beam-green.webp",
+        "sort": 200000,
+        "activation": {
+          "type": "",
+          "value": null,
+          "override": false,
+          "condition": "No action required; expend 1 use of Second Wind"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": []
+        },
+        "description": {
+          "chatFlavor": "Expend 1 use of your Second Wind (no action required) to restore your use of Restoring Your Tamed Steed.",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "self",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "",
+            "type": "self",
+            "special": ""
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "activityRole": "restore-steed-second-wind"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": null,
+  "sort": 200000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

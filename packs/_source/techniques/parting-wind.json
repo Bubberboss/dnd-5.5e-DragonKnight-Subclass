@@ -1,0 +1,203 @@
+{
+  "_id": "ooddkTechPrtWnd7",
+  "_key": "!items!ooddkTechPrtWnd7",
+  "name": "Parting Wind",
+  "type": "feat",
+  "img": "icons/magic/air/wind-vortex-swirl-blue.webp",
+  "system": {
+    "description": {
+      "value": "<p><em>Mounted Technique</em></p><p>When you order your mount to take the Disengage action, your mount ignores Difficult Terrain until the end of your turn and during this movement, when your mount leaves a creature's reach, if that creature is Medium sized or smaller, it has the Prone condition.</p><p><em>You can gain the benefits of only one mounted technique each turn. Your mounted techniques can only be used with a controlled mount.</em></p>",
+      "chat": ""
+    },
+    "identifier": "parting-wind",
+    "source": {
+      "rules": "2024",
+      "revision": 1,
+      "custom": "Odyssey of the Dragonlords",
+      "book": "Odyssey of the Dragonlords",
+      "page": "251",
+      "license": ""
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Dragon Knight",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {
+      "ooddkActvPrtWn01": {
+        "_id": "ooddkActvPrtWn01",
+        "type": "utility",
+        "name": "Parting Wind",
+        "img": "icons/magic/air/wind-vortex-swirl-blue.webp",
+        "sort": 0,
+        "activation": {
+          "type": "special",
+          "value": null,
+          "override": false,
+          "condition": "When you order your mount to take the Disengage action"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": [
+            {
+              "type": "itemUses",
+              "target": "feat:mounted-techniques",
+              "value": "1",
+              "scaling": {}
+            }
+          ]
+        },
+        "description": {
+          "chatFlavor": "Your mount ignores Difficult Terrain until the end of your turn; Medium or smaller creatures whose reach it leaves during this movement gain the Prone condition.",
+          "value": ""
+        },
+        "duration": {
+          "units": "turn",
+          "value": "1",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [
+          {
+            "_id": "ooddkEffPrtPrn01",
+            "onSave": false,
+            "level": {
+              "min": null,
+              "max": null
+            },
+            "uuid": null
+          }
+        ],
+        "range": {
+          "override": false,
+          "units": "self",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "",
+            "type": "creature",
+            "special": "Medium or smaller creatures whose reach your mount leaves"
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "activityRole": "mounted-technique"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [
+    {
+      "_id": "ooddkEffPrtPrn01",
+      "_key": "!items.effects!ooddkTechPrtWnd7.ooddkEffPrtPrn01",
+      "name": "Prone",
+      "type": "base",
+      "img": "systems/dnd5e/icons/svg/statuses/prone.svg",
+      "origin": null,
+      "transfer": false,
+      "disabled": false,
+      "statuses": [
+        "prone"
+      ],
+      "showIcon": 1,
+      "start": null,
+      "duration": {
+        "value": null,
+        "units": "rounds",
+        "expiry": null,
+        "expired": false
+      },
+      "description": "<p>Knocked Prone when the Dragon Knight's mount leaves your reach while using Parting Wind (Medium or smaller creatures).</p>",
+      "tint": "#ffffff",
+      "sort": 0,
+      "folder": null,
+      "flags": {},
+      "system": {
+        "changes": [],
+        "rider": {
+          "statuses": []
+        },
+        "origin": {
+          "actor": null,
+          "behavior": null,
+          "effect": null,
+          "item": null,
+          "message": null
+        },
+        "conditions": "{}",
+        "magical": false
+      }
+    }
+  ],
+  "folder": null,
+  "sort": 700000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {
+    "ood-dragon-knight": {
+      "isMountedTechnique": true
+    }
+  },
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

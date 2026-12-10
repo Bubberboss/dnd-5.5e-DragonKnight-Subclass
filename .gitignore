@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs & temp artifacts
+npm-debug.log*
+*.log
+!packs/*/*.log
+packs/*/LOCK
+packs/*/LOG
+packs/*/LOG.old
+.tmp/
+tmp/

@@ -1,0 +1,541 @@
+/* ==========================================================================
+   Odyssey of the Dragonlords: Dragon Knight
+   Styles for Character Sheet Tamed Steed Widget, Steed Picker Dialog, & Chat
+   ========================================================================== */
+
+:root {
+  --ood-dk-accent: var(--dnd5e-color-gold, #9f8475);
+  --ood-dk-accent-strong: #b88a44;
+  --ood-dk-border: var(--dnd5e-border-groove, 1px solid rgba(159, 132, 117, 0.45));
+  --ood-dk-surface: var(--dnd5e-color-card, rgba(0, 0, 0, 0.04));
+  --ood-dk-surface-hover: rgba(184, 138, 68, 0.12);
+  --ood-dk-danger: #9c2b23;
+  --ood-dk-success: #2a7a3e;
+  --ood-dk-warn: #b56c00;
+}
+
+/* --------------------------------------------------------------------------
+   Tamed Steed Sheet Widget
+   -------------------------------------------------------------------------- */
+
+.ood-dk-steed-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem 0;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid rgba(159, 132, 117, 0.45);
+  border-radius: 6px;
+  background: var(--ood-dk-surface);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.theme-dark .ood-dk-steed-panel,
+.dnd5e-theme-dark .ood-dk-steed-panel {
+  --ood-dk-surface: rgba(255, 255, 255, 0.04);
+  --ood-dk-surface-hover: rgba(184, 138, 68, 0.18);
+  border-color: rgba(184, 138, 68, 0.4);
+}
+
+.ood-dk-steed-panel.is-drag-over {
+  border-color: var(--ood-dk-accent-strong);
+  border-style: dashed;
+  background: var(--ood-dk-surface-hover);
+  box-shadow: 0 0 0 2px rgba(184, 138, 68, 0.25);
+}
+
+.ood-dk-drop-overlay {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border-radius: 5px;
+  background: rgba(184, 138, 68, 0.18);
+  backdrop-filter: blur(1px);
+  font-weight: 700;
+  font-size: 0.875rem;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.ood-dk-steed-panel.is-drag-over .ood-dk-drop-overlay {
+  display: flex;
+}
+
+.ood-dk-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.375rem;
+  border-bottom: 1px solid rgba(159, 132, 117, 0.3);
+}
+
+.ood-dk-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ood-dk-panel-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ood-dk-mounted-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ood-dk-mounted-toggle input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+}
+
+.ood-dk-ability-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.ood-dk-ability-control select {
+  height: 1.5rem;
+  padding: 0 0.35rem;
+  font-size: 0.75rem;
+  border-radius: 4px;
+}
+
+.ood-dk-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.ood-dk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  border: 1px solid rgba(159, 132, 117, 0.55);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.ood-dk-btn:hover:not(:disabled) {
+  background: var(--ood-dk-surface-hover);
+  border-color: var(--ood-dk-accent-strong);
+}
+
+.ood-dk-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ood-dk-btn-primary {
+  border-color: var(--ood-dk-accent-strong);
+  background: rgba(184, 138, 68, 0.16);
+}
+
+.ood-dk-btn-danger:hover:not(:disabled) {
+  border-color: var(--ood-dk-danger);
+  background: rgba(156, 43, 35, 0.14);
+}
+
+.ood-dk-steed-body {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.ood-dk-steed-portrait-btn {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 1px solid rgba(159, 132, 117, 0.6);
+  border-radius: 6px;
+  background: transparent;
+  overflow: hidden;
+  width: 48px;
+  height: 48px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.ood-dk-steed-portrait-btn:hover {
+  border-color: var(--ood-dk-accent-strong);
+  transform: scale(1.03);
+}
+
+.ood-dk-steed-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: none;
+}
+
+.ood-dk-steed-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ood-dk-steed-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ood-dk-steed-name {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ood-dk-steed-name:hover {
+  text-decoration: underline;
+}
+
+.ood-dk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ood-dk-badge-warn {
+  background: rgba(181, 108, 0, 0.18);
+  color: var(--ood-dk-warn);
+  border: 1px solid rgba(181, 108, 0, 0.45);
+}
+
+.ood-dk-badge-active {
+  background: rgba(42, 122, 62, 0.18);
+  color: var(--ood-dk-success);
+  border: 1px solid rgba(42, 122, 62, 0.45);
+}
+
+.ood-dk-steed-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ood-dk-stat-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid rgba(159, 132, 117, 0.3);
+  background: rgba(0, 0, 0, 0.04);
+  font-size: 0.75rem;
+}
+
+.theme-dark .ood-dk-stat-pill,
+.dnd5e-theme-dark .ood-dk-stat-pill {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ood-dk-stat-pill.is-highlight {
+  border-color: rgba(184, 138, 68, 0.55);
+  background: rgba(184, 138, 68, 0.12);
+}
+
+.ood-dk-stat-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  opacity: 0.78;
+  font-weight: 600;
+}
+
+.ood-dk-stat-value {
+  font-weight: 700;
+}
+
+.ood-dk-steed-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.65rem 0.5rem;
+  border: 1px dashed rgba(159, 132, 117, 0.45);
+  border-radius: 5px;
+  text-align: center;
+}
+
+.ood-dk-steed-empty-title {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.ood-dk-steed-empty-hint {
+  font-size: 0.75rem;
+  opacity: 0.78;
+}
+
+.ood-dk-steed-missing {
+  color: var(--ood-dk-warn);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   Steed Picker ApplicationV2 Dialog
+   -------------------------------------------------------------------------- */
+
+.ood-dk-steed-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  height: 100%;
+  padding: 0.25rem;
+}
+
+.ood-dk-picker-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ood-dk-picker-search {
+  width: 100%;
+  padding: 0.35rem 0.55rem;
+  border-radius: 4px;
+}
+
+.ood-dk-picker-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ood-dk-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.ood-dk-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid rgba(159, 132, 117, 0.35);
+  border-radius: 5px;
+  background: var(--ood-dk-surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.ood-dk-picker-item:hover {
+  border-color: var(--ood-dk-accent-strong);
+  background: var(--ood-dk-surface-hover);
+}
+
+.ood-dk-picker-item.is-selected {
+  border-color: var(--ood-dk-success);
+  box-shadow: inset 3px 0 0 var(--ood-dk-success);
+}
+
+.ood-dk-picker-item.is-hidden {
+  display: none;
+}
+
+.ood-dk-picker-portrait {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid rgba(159, 132, 117, 0.45);
+}
+
+.ood-dk-picker-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.ood-dk-picker-name-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ood-dk-picker-name {
+  font-weight: 700;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ood-dk-picker-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.76rem;
+  opacity: 0.85;
+}
+
+.ood-dk-picker-empty {
+  padding: 1.25rem 0.75rem;
+  text-align: center;
+  font-size: 0.85rem;
+  opacity: 0.8;
+  border: 1px dashed rgba(159, 132, 117, 0.4);
+  border-radius: 5px;
+}
+
+.ood-dk-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid rgba(159, 132, 117, 0.3);
+}
+
+/* --------------------------------------------------------------------------
+   Chat Cards & Automation Action Buttons
+   -------------------------------------------------------------------------- */
+
+.ood-dk-chat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid rgba(159, 132, 117, 0.45);
+  border-radius: 5px;
+  background: rgba(184, 138, 68, 0.06);
+}
+
+.ood-dk-chat-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid rgba(159, 132, 117, 0.3);
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.ood-dk-chat-body {
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.ood-dk-chat-checklist {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.ood-dk-chat-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+}
+
+.ood-dk-check-pass {
+  color: var(--ood-dk-success);
+}
+
+.ood-dk-check-fail {
+  color: var(--ood-dk-danger);
+}
+
+.ood-dk-chat-dc {
+  font-weight: 700;
+  padding: 0.25rem 0.45rem;
+  border-radius: 4px;
+  background: rgba(184, 138, 68, 0.14);
+  text-align: center;
+}
+
+.ood-dk-chat-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+}
+
+.ood-dk-chat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border: 1px solid var(--ood-dk-accent-strong);
+  border-radius: 4px;
+  background: rgba(184, 138, 68, 0.16);
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.ood-dk-chat-btn:hover:not(:disabled) {
+  background: rgba(184, 138, 68, 0.28);
+}
+
+.ood-dk-chat-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

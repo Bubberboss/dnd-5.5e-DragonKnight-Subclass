@@ -1,0 +1,86 @@
+{
+  "id": "ood-dragon-knight",
+  "title": "Odyssey of the Dragonlords: Dragon Knight",
+  "description": "Adds the Dragon Knight Fighter subclass from Odyssey of the Dragonlords (5.5e / 2024 rules), all 7 Mounted Techniques, the Young Zephyr Drake NPC, and a dynamic Tamed Steed linking and automation system for Foundry VTT v14 and dnd5e.",
+  "version": "1.0.0",
+  "authors": [
+    {
+      "name": "Bubberboss",
+      "url": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass",
+      "flags": {}
+    }
+  ],
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "6.0.0",
+          "verified": "6.1.2"
+        }
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/dragon-knight.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "packs": [
+    {
+      "name": "dragon-knight-items",
+      "label": "Dragon Knight (Items)",
+      "path": "packs/dragon-knight-items",
+      "type": "Item",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      },
+      "flags": {
+        "dnd5e": {
+          "rulesVersion": "modern",
+          "types": [
+            "subclass",
+            "feat"
+          ]
+        }
+      }
+    },
+    {
+      "name": "dragon-knight-actors",
+      "label": "Dragon Knight (Actors)",
+      "path": "packs/dragon-knight-actors",
+      "type": "Actor",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      },
+      "flags": {
+        "dnd5e": {
+          "rulesVersion": "modern",
+          "types": [
+            "npc"
+          ]
+        }
+      }
+    }
+  ],
+  "url": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass",
+  "manifest": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass/releases/latest/download/module.json",
+  "download": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass/releases/latest/download/module.zip"
+}

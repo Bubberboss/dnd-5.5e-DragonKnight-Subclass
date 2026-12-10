@@ -1,0 +1,59 @@
+{
+  "_id": "ooddkFeatMstry07",
+  "_key": "!items!ooddkFeatMstry07",
+  "name": "Mastery",
+  "type": "feat",
+  "img": "icons/creatures/reptiles/dragon-winged-blue.webp",
+  "system": {
+    "description": {
+      "value": "<p>You know all mounted techniques. In addition, you regain all uses of Mounted Techniques when you finish a Short Rest.</p>",
+      "chat": ""
+    },
+    "identifier": "mastery",
+    "source": {
+      "rules": "2024",
+      "revision": 1,
+      "custom": "Odyssey of the Dragonlords",
+      "book": "Odyssey of the Dragonlords",
+      "page": "250",
+      "license": ""
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Dragon Knight",
+    "prerequisites": {
+      "level": 18,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {},
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": null,
+  "sort": 700000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

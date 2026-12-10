@@ -1,0 +1,18 @@
+{
+  "name": "ood-dragon-knight",
+  "version": "1.0.0",
+  "description": "Foundry VTT v14 module adding the Odyssey of the Dragonlords Dragon Knight Fighter subclass and Tamed Steed system for dnd5e.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build:packs": "node --input-type=module -e \"import { compilePack } from '@foundryvtt/foundryvtt-cli'; await compilePack('packs/_source', 'packs/dragon-knight-items', { recursive: true, log: true, transformEntry: (doc) => doc._key?.startsWith('!items!') ? undefined : false }); await compilePack('packs/_source/actors', 'packs/dragon-knight-actors', { recursive: true, log: true, transformEntry: (doc) => doc._key?.startsWith('!actors!') ? undefined : false });\"",
+    "unpack:packs": "node --input-type=module -e \"import { extractPack } from '@foundryvtt/foundryvtt-cli'; const slug = (e) => e.system?.identifier || e.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); await extractPack('packs/dragon-knight-items', 'packs/_source', { log: true, transformName: (e) => (e.type === 'subclass' ? 'subclasses/' : e.flags?.['ood-dragon-knight']?.isMountedTechnique ? 'techniques/' : 'features/') + slug(e) + '.json' }); await extractPack('packs/dragon-knight-actors', 'packs/_source/actors', { log: true, transformName: (e) => slug(e) + '.json' });\"",
+    "test": "node --test tests/**/*.test.mjs"
+  },
+  "devDependencies": {
+    "@foundryvtt/foundryvtt-cli": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

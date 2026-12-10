@@ -1,0 +1,130 @@
+<section class="ood-dk-steed-panel" data-ood-dk-widget data-dropzone>
+  <div class="ood-dk-drop-overlay" aria-hidden="true">
+    <i class="fa-solid fa-horse-head"></i>
+    <span>{{localize "OOD_DK.Widget.DropPrompt"}}</span>
+  </div>
+
+  <header class="ood-dk-panel-header">
+    <h3 class="ood-dk-panel-title">
+      <i class="fa-solid fa-dragon"></i>
+      <span>{{localize "OOD_DK.Widget.Title"}}</span>
+    </h3>
+
+    <div class="ood-dk-panel-controls">
+      <label class="ood-dk-mounted-toggle" data-tooltip="{{localize 'OOD_DK.Widget.MountedTooltip'}}">
+        <input
+          type="checkbox"
+          name="oodDkMounted"
+          data-ood-dk-mounted
+          {{#if isMounted}}checked{{/if}}
+          {{#unless editable}}disabled{{/unless}}
+        >
+        <span>{{localize "OOD_DK.Widget.Mounted"}}</span>
+      </label>
+
+      <label class="ood-dk-ability-control" data-tooltip="{{localize 'OOD_DK.Widget.TechniqueAbilityTooltip'}}">
+        <span>{{localize "OOD_DK.Widget.TechniqueAbility"}}</span>
+        <select
+          name="oodDkTechniqueAbility"
+          data-ood-dk-technique-ability
+          {{#unless editable}}disabled{{/unless}}
+        >
+          {{#each techniqueAbilityOptions}}
+            <option value="{{this.value}}" {{#if this.selected}}selected{{/if}}>{{this.label}}</option>
+          {{/each}}
+        </select>
+      </label>
+
+      <div class="ood-dk-panel-actions">
+        <button
+          type="button"
+          class="ood-dk-btn ood-dk-btn-primary"
+          data-action="assign-steed"
+          {{#unless editable}}disabled{{/unless}}
+        >
+          <i class="fa-solid fa-horse"></i>
+          <span>{{#if hasSteed}}{{localize "OOD_DK.Widget.Change"}}{{else}}{{localize "OOD_DK.Widget.Assign"}}{{/if}}</span>
+        </button>
+
+        {{#if canClear}}
+          <button
+            type="button"
+            class="ood-dk-btn ood-dk-btn-danger"
+            data-action="clear-steed"
+            {{#unless editable}}disabled{{/unless}}
+          >
+            <i class="fa-solid fa-xmark"></i>
+            <span>{{localize "OOD_DK.Widget.Clear"}}</span>
+          </button>
+        {{/if}}
+      </div>
+    </div>
+  </header>
+
+  {{#if hasSteed}}
+    <div class="ood-dk-steed-body">
+      <button
+        type="button"
+        class="ood-dk-steed-portrait-btn"
+        data-action="open-steed"
+        data-tooltip="{{steed.openSheetTooltip}}"
+      >
+        <img class="ood-dk-steed-portrait" src="{{steed.img}}" alt="{{steed.name}}">
+      </button>
+
+      <div class="ood-dk-steed-info">
+        <div class="ood-dk-steed-name-row">
+          <button
+            type="button"
+            class="ood-dk-steed-name"
+            data-action="open-steed"
+            data-tooltip="{{steed.openSheetTooltip}}"
+          >{{steed.name}}</button>
+
+          {{#if steed.unlinkedToken}}
+            <span class="ood-dk-badge ood-dk-badge-warn" data-tooltip="{{localize 'OOD_DK.Widget.UnlinkedBadgeTooltip'}}">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              {{localize "OOD_DK.Widget.UnlinkedBadge"}}
+            </span>
+          {{/if}}
+        </div>
+
+        <div class="ood-dk-steed-stats">
+          <div class="ood-dk-stat-pill">
+            <span class="ood-dk-stat-label">{{localize "OOD_DK.Widget.HP"}}</span>
+            <span class="ood-dk-stat-value">{{steed.hp.value}} / {{steed.hp.max}}</span>
+          </div>
+
+          {{#if steed.hp.temp}}
+            <div class="ood-dk-stat-pill">
+              <span class="ood-dk-stat-label">{{localize "OOD_DK.Widget.TempHP"}}</span>
+              <span class="ood-dk-stat-value">+{{steed.hp.temp}}</span>
+            </div>
+          {{/if}}
+
+          <div class="ood-dk-stat-pill">
+            <span class="ood-dk-stat-label">{{localize "OOD_DK.Widget.StrMod"}}</span>
+            <span class="ood-dk-stat-value">{{steed.strModFormatted}}</span>
+          </div>
+
+          <div class="ood-dk-stat-pill is-highlight" data-tooltip="{{localize 'OOD_DK.Widget.TrampleDCTooltip'}}">
+            <span class="ood-dk-stat-label">{{localize "OOD_DK.Widget.TrampleDC"}}</span>
+            <span class="ood-dk-stat-value">{{trampleDC}}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  {{else}}
+    <div class="ood-dk-steed-empty">
+      {{#if missingSteed}}
+        <div class="ood-dk-steed-missing">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span>{{localize "OOD_DK.Widget.MissingSteed"}}</span>
+        </div>
+      {{else}}
+        <div class="ood-dk-steed-empty-title">{{localize "OOD_DK.Widget.NoSteed"}}</div>
+      {{/if}}
+      <div class="ood-dk-steed-empty-hint">{{localize "OOD_DK.Widget.DropHint"}}</div>
+    </div>
+  {{/if}}
+</section>

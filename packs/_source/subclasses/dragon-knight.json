@@ -1,0 +1,260 @@
+{
+  "_id": "ooddkSubDrgKn001",
+  "_key": "!items!ooddkSubDrgKn001",
+  "name": "Dragon Knight",
+  "type": "subclass",
+  "img": "icons/creatures/reptiles/dragon-horned-blue.webp",
+  "system": {
+    "description": {
+      "value": "<p>Dragon Knights trace their lineage to the last surviving echoes of the Thylean Dragonlords. Whether born of a forgotten bloodline or trained within a secretive guild, each carries fragments of a martial tradition once practiced atop the backs of dragons. With dragons long vanished, these teachings have evolved over centuries, reshaped to suit the lesser creatures that still roam the world.</p><p>Horses, griffons, dire wolves, and stranger beasts respond to a Dragon Knight with uncanny trust, becoming extensions of their rider's will. Yet every Dragon Knight nurtures the same secret hope: to one day ride a dragon.</p><aside class=\"note\"><h4>Bond of the Dragonlords</h4><p>A metallic dragon that you have been bonded with using the spell <em>Bond of the Dragonlords</em> can be used as your Tamed Steed for the abilities of this subclass.</p></aside><hr /><h3>Subclass Features</h3><ul><li><strong>Level 3:</strong> @UUID[Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatMntMst1]{Mounted Mastery}, @UUID[Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatSubTam2]{Subdue and Tame}, and @UUID[Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatMntTec3]{Mounted Techniques} (2 techniques)</li><li><strong>Level 7:</strong> @UUID[Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatBndStd4]{Bonded Steed} and 1 additional Mounted Technique</li><li><strong>Level 10:</strong> @UUID[Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatKntRep5]{Knight's Reprisal} and 1 additional Mounted Technique</li><li><strong>Level 15:</strong> @UUID[Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatKntSad6]{Knight of the Saddle} and 1 additional Mounted Technique</li><li><strong>Level 18:</strong> @UUID[Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatMstry07]{Mastery} (all 7 Mounted Techniques known)</li></ul>",
+      "chat": ""
+    },
+    "identifier": "dragon-knight",
+    "classIdentifier": "fighter",
+    "source": {
+      "rules": "2024",
+      "revision": 1,
+      "custom": "Odyssey of the Dragonlords",
+      "book": "Odyssey of the Dragonlords",
+      "page": "250",
+      "license": ""
+    },
+    "spellcasting": {
+      "progression": "none",
+      "ability": "",
+      "preparation": {
+        "formula": ""
+      }
+    },
+    "advancement": {
+      "ooddkAdvGrantL03": {
+        "_id": "ooddkAdvGrantL03",
+        "type": "ItemGrant",
+        "level": 3,
+        "name": "Dragon Knight Features",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatMntMst1",
+              "optional": false,
+              "sort": 0
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatSubTam2",
+              "optional": false,
+              "sort": 1
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatMntTec3",
+              "optional": false,
+              "sort": 2
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      },
+      "ooddkAdvTraitL03": {
+        "_id": "ooddkAdvTraitL03",
+        "type": "Trait",
+        "level": 3,
+        "name": "Master of the Reins",
+        "hint": "You gain proficiency and Expertise in the Animal Handling skill. If you are already proficient, you gain proficiency in another Fighter skill of your choice.",
+        "flags": {},
+        "value": {
+          "chosen": []
+        },
+        "configuration": {
+          "allowReplacements": true,
+          "choices": [],
+          "grants": [
+            "skills:ani"
+          ],
+          "mode": "forcedExpertise"
+        }
+      },
+      "ooddkAdvTechCh01": {
+        "_id": "ooddkAdvTechCh01",
+        "type": "ItemChoice",
+        "level": 3,
+        "name": "Mounted Techniques",
+        "hint": "Choose two mounted techniques at level 3, one additional technique at Fighter levels 7, 10, and 15, and the remaining two techniques at level 18 (Mastery).",
+        "flags": {},
+        "value": {
+          "added": {},
+          "replaced": {}
+        },
+        "configuration": {
+          "allowDrops": false,
+          "choices": {
+            "3": {
+              "count": 2,
+              "replacement": false
+            },
+            "7": {
+              "count": 1,
+              "replacement": false
+            },
+            "10": {
+              "count": 1,
+              "replacement": false
+            },
+            "15": {
+              "count": 1,
+              "replacement": false
+            },
+            "18": {
+              "count": 2,
+              "replacement": false
+            }
+          },
+          "pool": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkTechFgnSht1",
+              "sort": 0
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkTechBrcChg2",
+              "sort": 1
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkTechPvtSht3",
+              "sort": 2
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkTechTrmpl04",
+              "sort": 3
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkTechSwpChg5",
+              "sort": 4
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkTechSwySt06",
+              "sort": 5
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkTechPrtWnd7",
+              "sort": 6
+            }
+          ],
+          "restriction": {
+            "type": "feat",
+            "subtype": "",
+            "level": "",
+            "list": [],
+            "school": []
+          },
+          "sorting": "a",
+          "spell": null,
+          "type": "feat"
+        }
+      },
+      "ooddkAdvGrantL07": {
+        "_id": "ooddkAdvGrantL07",
+        "type": "ItemGrant",
+        "level": 7,
+        "name": "Bonded Steed",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatBndStd4",
+              "optional": false,
+              "sort": 0
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      },
+      "ooddkAdvGrantL10": {
+        "_id": "ooddkAdvGrantL10",
+        "type": "ItemGrant",
+        "level": 10,
+        "name": "Knight's Reprisal",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatKntRep5",
+              "optional": false,
+              "sort": 0
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      },
+      "ooddkAdvGrantL15": {
+        "_id": "ooddkAdvGrantL15",
+        "type": "ItemGrant",
+        "level": 15,
+        "name": "Knight of the Saddle",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatKntSad6",
+              "optional": false,
+              "sort": 0
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      },
+      "ooddkAdvGrantL18": {
+        "_id": "ooddkAdvGrantL18",
+        "type": "ItemGrant",
+        "level": 18,
+        "name": "Mastery",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.dragon-knight-items.Item.ooddkFeatMstry07",
+              "optional": false,
+              "sort": 0
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      }
+    }
+  },
+  "effects": [],
+  "folder": null,
+  "sort": 0,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

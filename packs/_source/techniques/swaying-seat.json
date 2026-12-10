@@ -1,0 +1,201 @@
+{
+  "_id": "ooddkTechSwySt06",
+  "_key": "!items!ooddkTechSwySt06",
+  "name": "Swaying Seat",
+  "type": "feat",
+  "img": "icons/skills/movement/figure-running-gray.webp",
+  "system": {
+    "description": {
+      "value": "<p><em>Mounted Technique</em></p><p>When you order your mount to take the Dodge action, you gain the benefits of Dodge as well. Until the start of your next turn, when a creature misses you with an attack, you may use a Reaction to make an attack against that creature with Advantage.</p><p><em>You can gain the benefits of only one mounted technique each turn. Your mounted techniques can only be used with a controlled mount.</em></p>",
+      "chat": ""
+    },
+    "identifier": "swaying-seat",
+    "source": {
+      "rules": "2024",
+      "revision": 1,
+      "custom": "Odyssey of the Dragonlords",
+      "book": "Odyssey of the Dragonlords",
+      "page": "251",
+      "license": ""
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Dragon Knight",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {
+      "ooddkActvSwySt01": {
+        "_id": "ooddkActvSwySt01",
+        "type": "utility",
+        "name": "Swaying Seat",
+        "img": "icons/skills/movement/figure-running-gray.webp",
+        "sort": 0,
+        "activation": {
+          "type": "special",
+          "value": null,
+          "override": false,
+          "condition": "When you order your mount to take the Dodge action"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": [
+            {
+              "type": "itemUses",
+              "target": "feat:mounted-techniques",
+              "value": "1",
+              "scaling": {}
+            }
+          ]
+        },
+        "description": {
+          "chatFlavor": "You gain the benefits of Dodge until the start of your next turn; when a creature misses you with an attack, you may use a Reaction to attack it with Advantage.",
+          "value": ""
+        },
+        "duration": {
+          "units": "round",
+          "value": "1",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [
+          {
+            "_id": "ooddkEffSwyDod01",
+            "onSave": false,
+            "level": {
+              "min": null,
+              "max": null
+            },
+            "uuid": null
+          }
+        ],
+        "range": {
+          "override": false,
+          "units": "self",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "",
+            "type": "self",
+            "special": ""
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "activityRole": "mounted-technique"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [
+    {
+      "_id": "ooddkEffSwyDod01",
+      "_key": "!items.effects!ooddkTechSwySt06.ooddkEffSwyDod01",
+      "name": "Swaying Seat (Dodge)",
+      "type": "base",
+      "img": "icons/skills/movement/figure-running-gray.webp",
+      "origin": null,
+      "transfer": false,
+      "disabled": false,
+      "statuses": [],
+      "showIcon": 1,
+      "start": null,
+      "duration": {
+        "value": 1,
+        "units": "rounds",
+        "expiry": "turnStart",
+        "expired": false
+      },
+      "description": "<p>You gain the benefits of the Dodge action until the start of your next turn (attack rolls against you have Disadvantage if you can see the attacker, and you make Dexterity saving throws with Advantage). When a creature misses you with an attack, you may use your Reaction to make an attack against that creature with Advantage.</p>",
+      "tint": "#ffffff",
+      "sort": 0,
+      "folder": null,
+      "flags": {},
+      "system": {
+        "changes": [],
+        "rider": {
+          "statuses": []
+        },
+        "origin": {
+          "actor": null,
+          "behavior": null,
+          "effect": null,
+          "item": null,
+          "message": null
+        },
+        "conditions": "{}",
+        "magical": false
+      }
+    }
+  ],
+  "folder": null,
+  "sort": 600000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {
+    "ood-dragon-knight": {
+      "isMountedTechnique": true
+    }
+  },
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

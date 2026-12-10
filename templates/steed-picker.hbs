@@ -1,0 +1,83 @@
+<div class="ood-dk-steed-picker">
+  <div class="ood-dk-picker-toolbar">
+    <input
+      type="search"
+      class="ood-dk-picker-search"
+      name="searchQuery"
+      value="{{searchQuery}}"
+      placeholder="{{localize 'OOD_DK.Picker.SearchPlaceholder'}}"
+      autocomplete="off"
+      data-picker-search
+    >
+
+    <label class="ood-dk-picker-toggle-label">
+      <input
+        type="checkbox"
+        class="ood-dk-picker-toggle-all"
+        name="includeAllOwned"
+        data-picker-toggle-all
+        {{#if includeAllOwned}}checked{{/if}}
+      >
+      <span>{{localize "OOD_DK.Picker.ShowAllOwned"}}</span>
+    </label>
+  </div>
+
+  {{#if hasSteeds}}
+    <div class="ood-dk-picker-list" role="listbox">
+      {{#each steeds}}
+        <button
+          type="button"
+          class="ood-dk-picker-item {{#if this.isSelected}}is-selected{{/if}}"
+          role="option"
+          aria-selected="{{#if this.isSelected}}true{{else}}false{{/if}}"
+          data-action="select-steed"
+          data-steed-uuid="{{this.uuid}}"
+          data-steed-name="{{this.name}}"
+        >
+          <img class="ood-dk-picker-portrait" src="{{this.img}}" alt="{{this.name}}">
+
+          <div class="ood-dk-picker-meta">
+            <div class="ood-dk-picker-name-row">
+              <span class="ood-dk-picker-name">{{this.name}}</span>
+              {{#if this.isSelected}}
+                <span class="ood-dk-badge ood-dk-badge-active">{{localize "OOD_DK.Picker.Selected"}}</span>
+              {{/if}}
+              {{#if this.unlinkedToken}}
+                <span class="ood-dk-badge ood-dk-badge-warn" data-tooltip="{{localize 'OOD_DK.Widget.UnlinkedBadgeTooltip'}}">
+                  <i class="fa-solid fa-triangle-exclamation"></i>
+                </span>
+              {{/if}}
+            </div>
+
+            <div class="ood-dk-picker-details">
+              <span>{{this.typeLabel}}</span>
+              <span>{{this.crLabel}}</span>
+              <span>{{this.strLabel}}</span>
+              <span>{{this.hpLabel}}</span>
+            </div>
+          </div>
+        </button>
+      {{/each}}
+    </div>
+  {{else}}
+    <div class="ood-dk-picker-empty">
+      {{#if includeAllOwned}}
+        {{localize "OOD_DK.Picker.EmptyAll"}}
+      {{else}}
+        {{localize "OOD_DK.Picker.Empty"}}
+      {{/if}}
+    </div>
+  {{/if}}
+
+  <footer class="ood-dk-picker-footer">
+    {{#if hasCurrentSteed}}
+      <button type="button" class="ood-dk-btn ood-dk-btn-danger" data-action="clear-steed">
+        <i class="fa-solid fa-xmark"></i>
+        <span>{{localize "OOD_DK.Picker.ClearSteed"}}</span>
+      </button>
+    {{/if}}
+    <button type="button" class="ood-dk-btn" data-action="cancel">
+      <span>{{localize "OOD_DK.Picker.Cancel"}}</span>
+    </button>
+  </footer>
+</div>
