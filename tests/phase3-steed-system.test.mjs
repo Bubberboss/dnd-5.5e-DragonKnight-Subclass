@@ -11,6 +11,8 @@ import {
   createFoundryEnvironment,
   makeDragonKnightActor,
   makeSteedNpc,
+  MockApplicationV2,
+  MockHandlebarsApplicationMixin,
   MockElement,
 } from "./helpers/foundry-mock.mjs";
 import { FLAGS, MODULE_ID } from "../scripts/constants.mjs";
@@ -31,14 +33,17 @@ import {
   isMounted,
   findKnightOfTheSaddleEffect,
   getSteedMeleeAttacks,
+  getActorFeatureByIdentifier,
 } from "../scripts/steed-manager.mjs";
 import {
   registerRollData,
   buildSteedRollData,
   buildDragonKnightRollData,
+  applyDragonKnightRollData,
 } from "../scripts/roll-data.mjs";
 import {
   buildSteedPickerContext,
+  createSteedPickerAppClass,
   SteedPickerApp,
 } from "../scripts/apps/steed-picker.mjs";
 import {
@@ -464,7 +469,7 @@ test("Phase 3: Mounted toggle manages Knight of the Saddle v14 Active Effect for
     assert.equal(isMounted(lv14), true);
     assert.equal(findKnightOfTheSaddleEffect(lv14), null);
 
-    // Lv 15+: creates v14 ActiveEffect with system.changes (+@prof to system.attributes.init.bonus)
+    // Lv 15+: creates v14 ActiveEffect with system.changes (+@prof to system.attributes.init.roll.bonus)
     await setMounted(lv15, true);
     assert.equal(isMounted(lv15), true);
     const eff = findKnightOfTheSaddleEffect(lv15);
@@ -472,7 +477,7 @@ test("Phase 3: Mounted toggle manages Knight of the Saddle v14 Active Effect for
     assert.equal(eff.disabled, false);
     assert.deepEqual(eff.system.changes, [
       {
-        key: "system.attributes.init.bonus",
+        key: "system.attributes.init.roll.bonus",
         value: "@prof",
         type: "add",
         priority: null,
@@ -562,3 +567,327 @@ test("Phase 3: getSteedMeleeAttacks finds melee attacks on weapons/feats and ign
     env.cleanup();
   }
 });
+
+test("Phase 3 regression (RT-3): Rejects Compendium actors & index stubs and unwraps synthetic Token Actors to World Actor", async () => {
+  const env = createFoundryEnvironment({ isGM: true });
+  try {
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt3Rider00000001" }));
+    const compDrake = env.addCompendiumActor(
+      "ood-dragon-knight.dragon-knight-actors",
+      makeSteedNpc({
+        id: "compDrake0000001",
+        name: "Young Zephyr Drake",
+        creatureType: "dragon",
+        isOwner: true,
+      })
+    );
+
+    // 1. Dragging a Compendium actor must be rejected with CompendiumActorNotAllowed
+    const dropCompendium = await handleSteedDrop(rider, {
+      dataTransfer: {
+        getData: (mime) =>
+          mime === "text/plain"
+            ? JSON.stringify({ type: "Actor", uuid: compDrake.uuid })
+            : "",
+      },
+    });
+    assert.equal(dropCompendium.ok, false);
+    assert.equal(dropCompendium.reasonKey, "OOD_DK.Notifications.CompendiumActorNotAllowed");
+    assert.equal(getLinkedSteedUuid(rider), null);
+
+    // 2. Even if a Compendium UUID is written directly to flags, getLinkedSteed rejects the bare index stub
+    await rider.setFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID, compDrake.uuid);
+    assert.equal(getLinkedSteed(rider), null);
+
+    // 3. Dropping or assigning a synthetic Token Actor unwraps to its World base Actor UUID
+    const worldHorse = env.addActor(
+      makeSteedNpc({ id: "worldHorse000001", name: "Warhorse", creatureType: "beast", isOwner: true })
+    );
+    const synthTokenActor = env.addTokenActor(worldHorse, {
+      sceneId: "scene00000000001",
+      tokenId: "token00000000001",
+      isOwner: true,
+    });
+    assert.ok(synthTokenActor.uuid.startsWith("Scene."));
+
+    const dropSynth = await handleSteedDrop(rider, {
+      dataTransfer: {
+        getData: (mime) =>
+          mime === "text/plain"
+            ? JSON.stringify({ type: "Actor", uuid: synthTokenActor.uuid })
+            : "",
+      },
+    });
+    assert.equal(dropSynth.ok, true);
+    assert.equal(
+      getLinkedSteedUuid(rider),
+      worldHorse.uuid,
+      "Must store persistent World Actor UUID, never scene-bound synthetic Token UUID"
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 3 regression (C4/RT-4): Widget click & change listeners stop propagation so enclosing ActorSheetV2 <form> never intercepts them", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt4Rider00000001" }));
+    const steed = env.addActor(makeSteedNpc({ id: "rt4Steed00000001" }));
+    await assignSteed(rider, steed, { silent: true });
+
+    // Override template element creation to include real child controls matching steed-widget.hbs
+    const origCreateElement = globalThis.document.createElement.bind(globalThis.document);
+    globalThis.document.createElement = (tag) => {
+      const el = origCreateElement(tag);
+      if (String(tag).toLowerCase() === "template") {
+        const panel = new MockElement("section", {
+          class: "ood-dk-steed-panel",
+          "data-ood-dk-widget": "",
+        });
+        panel.appendChild(new MockElement("input", { "data-ood-dk-mounted": "", checked: false }));
+        panel.appendChild(new MockElement("select", { "data-ood-dk-technique-ability": "", value: "dex" }));
+        panel.appendChild(new MockElement("button", { "data-ood-dk-action": "open-steed" }));
+        panel.appendChild(new MockElement("button", { "data-ood-dk-action": "clear-steed" }));
+        Object.defineProperty(el, "innerHTML", { set() {}, get: () => "" });
+        el.content = { firstElementChild: panel };
+      }
+      return el;
+    };
+
+    const formRoot = new MockElement("form");
+    const featuresTab = new MockElement("section", { class: "tab", "data-tab": "features" });
+    formRoot.appendChild(featuresTab);
+
+    let formChanges = 0;
+    let formClicks = 0;
+    formRoot.addEventListener("change", () => formChanges++);
+    formRoot.addEventListener("click", () => formClicks++);
+
+    await onRenderCharacterActorSheet({ document: rider, isEditable: true }, formRoot);
+
+    const mountedInput = featuresTab.querySelector("[data-ood-dk-mounted]");
+    mountedInput.checked = true;
+    mountedInput.dispatchEvent({ type: "change" });
+
+    const abilitySelect = featuresTab.querySelector("[data-ood-dk-technique-ability]");
+    abilitySelect.value = "dex";
+    abilitySelect.dispatchEvent({ type: "change" });
+
+    const openBtn = featuresTab.querySelector('[data-ood-dk-action="open-steed"]');
+    openBtn.dispatchEvent({ type: "click" });
+
+    assert.equal(formChanges, 0, "change events from widget controls must not bubble to ActorSheetV2 <form>");
+    assert.equal(formClicks, 0, "click events from widget buttons must not bubble to ApplicationV2 action handler");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 3 regression (RT-8): Roll data cloning survives circular dnd5e DataModels/Sets/Proficiency and guards against re-entrancy", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    registerRollData();
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt8Rider00000001", prof: 3 }));
+    const steed = env.addActor(makeSteedNpc({ id: "rt8Steed00000001", str: 18 }));
+
+    // Inject circular DataModel .parent references, Sets, and Proficiency-like class objects
+    class MockProficiency {
+      constructor(flat) {
+        this.flat = flat;
+        this.parent = steed;
+      }
+    }
+    steed.system.attributes.parent = steed;
+    steed.system.attributes.tags = new Set(["mount", "bonded"]);
+    steed.system.details.parent = steed;
+    steed.system.abilities.str.parent = steed;
+    steed.system.abilities.str.prof = new MockProficiency(2);
+
+    await assignSteed(rider, steed, { silent: true });
+
+    const rollData = rider.getRollData();
+    assert.equal(rollData.steed.abilities.str.mod, 4);
+    assert.equal(rollData.steed.abilities.str.prof, 2);
+    assert.equal(rollData.dragonKnight.trampleDC, 15);
+    assert.equal(rollData.steed.attributes.parent, undefined, "Circular .parent must be stripped");
+
+    // Verify re-entrancy guard prevents infinite recursion when getRollData invokes applyDragonKnightRollData indirectly
+    const fakeRecursiveActor = {
+      uuid: "Actor.recursive0000001",
+      get flags() {
+        return {};
+      },
+      system: {
+        abilities: {
+          get str() {
+            // Re-enter applyDragonKnightRollData mid-build
+            const nested = applyDragonKnightRollData(fakeRecursiveActor, {});
+            assert.equal(nested.steed.abilities.str.mod, 0);
+            return { value: 16, mod: 3 };
+          },
+          dex: { value: 10, mod: 0 },
+        },
+        attributes: { prof: 2 },
+      },
+    };
+    const outer = applyDragonKnightRollData(fakeRecursiveActor, {});
+    assert.equal(outer.dragonKnight.techniqueMod, 3);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 3 regression (RT-9): Overlapping async onRenderCharacterActorSheet calls abort stale renders", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt9Rider00000001" }));
+    const root = new MockElement("div", { class: "sheet-body" });
+    const featuresTab = new MockElement("section", { class: "tab", "data-tab": "features" });
+    root.appendChild(featuresTab);
+
+    // Control template resolution order: render #1 resolves AFTER render #2
+    const resolvers = [];
+    env.foundry.applications.handlebars.renderTemplate = (_path, _data) =>
+      new Promise((resolve) => {
+        resolvers.push(resolve);
+      });
+
+    const p1 = onRenderCharacterActorSheet({ document: rider, isEditable: true }, root);
+    const p2 = onRenderCharacterActorSheet({ document: rider, isEditable: true }, root);
+
+    // Resolve newer render (#2) first, then older render (#1)
+    resolvers[1]("<div>NEW_WIDGET</div>");
+    await p2;
+    assert.equal(featuresTab.querySelectorAll("[data-ood-dk-widget]").length, 1);
+    assert.ok(featuresTab.querySelector("[data-ood-dk-widget]").innerHTML.includes("NEW_WIDGET"));
+
+    resolvers[0]("<div>STALE_WIDGET</div>");
+    await p1;
+    const widgets = featuresTab.querySelectorAll("[data-ood-dk-widget]");
+    assert.equal(widgets.length, 1);
+    assert.ok(
+      widgets[0].innerHTML.includes("NEW_WIDGET"),
+      "Stale async render must not overwrite newer widget"
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 3 regression (RT-12/RT-14): SteedPickerApp calls super._onRender, filters in-place on input, and reuses open instances", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt12Rider0000001" }));
+    const horse = env.addActor(
+      makeSteedNpc({ id: "rt12Horse0000001", name: "Warhorse", creatureType: "beast", isOwner: true })
+    );
+    const drake = env.addActor(
+      makeSteedNpc({ id: "rt12Drake0000001", name: "Young Zephyr Drake", creatureType: "dragon", isOwner: true })
+    );
+
+    // Build SteedPickerApp against the live MockApplicationV2 installed by createFoundryEnvironment
+    const LiveSteedPickerApp = createSteedPickerAppClass(
+      MockHandlebarsApplicationMixin(MockApplicationV2)
+    );
+
+    const app1 = LiveSteedPickerApp.open(rider);
+    // Wait for initial render() promise tick
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(app1.superOnRenderCalls, 1, "SteedPickerApp._onRender must call super._onRender");
+    assert.equal(app1.renderCalls, 1);
+
+    // Calling open() again for the same actor must reuse the open instance (no duplicate window)
+    const app2 = LiveSteedPickerApp.open(rider);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.strictEqual(app2, app1, "SteedPickerApp.open must reuse existing open instance");
+    assert.equal(app1.renderCalls, 2);
+
+    // Populate mock DOM with search input + picker list items + footer and re-run _onRender
+    const searchInput = new MockElement("input", { "data-picker-search": "" });
+    const listEl = new MockElement("div", { class: "ood-dk-picker-list" });
+    const horseBtn = new MockElement("button", {
+      class: "ood-dk-picker-item",
+      "data-steed-uuid": horse.uuid,
+      "data-steed-name": horse.name,
+    });
+    const drakeBtn = new MockElement("button", {
+      class: "ood-dk-picker-item",
+      "data-steed-uuid": drake.uuid,
+      "data-steed-name": drake.name,
+    });
+    const footerEl = new MockElement("footer", { class: "ood-dk-picker-footer" });
+    listEl.appendChild(horseBtn);
+    listEl.appendChild(drakeBtn);
+    app1.element.appendChild(searchInput);
+    app1.element.appendChild(listEl);
+    app1.element.appendChild(footerEl);
+
+    await app1._onRender({}, {});
+    const rendersBeforeInput = app1.renderCalls;
+
+    // Typing "zephyr" must filter in-place without calling render()
+    searchInput.value = "zephyr";
+    searchInput.dispatchEvent({ type: "input" });
+    assert.equal(app1.renderCalls, rendersBeforeInput, "Typing in search box must NOT trigger full render()");
+    assert.equal(horseBtn.hidden, true, "Non-matching steed item must be hidden in-place");
+    assert.equal(drakeBtn.hidden, false, "Matching steed item must stay visible");
+
+    // Zero-match query inserts empty message BEFORE footer (never below footer)
+    searchInput.value = "zzznomatch";
+    searchInput.dispatchEvent({ type: "input" });
+    const emptyEl = app1.element.querySelector("[data-picker-filter-empty]");
+    assert.ok(emptyEl, "Zero-match search must render empty-state message");
+    assert.equal(emptyEl.hidden, false);
+    assert.ok(
+      app1.element.children.indexOf(emptyEl) < app1.element.children.indexOf(footerEl),
+      "Empty filter message must appear before .ood-dk-picker-footer"
+    );
+
+    // Clearing search restores both items and hides empty message in-place
+    searchInput.value = "";
+    searchInput.dispatchEvent({ type: "input" });
+    assert.equal(horseBtn.hidden, false);
+    assert.equal(drakeBtn.hidden, false);
+    assert.equal(emptyEl.hidden, true);
+
+    await app1.close();
+    assert.equal(env.appInstances.has(app1.id), false);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 3 regression (RT-13): getActorFeatureByIdentifier prefers feat:identifier over non-feat items", () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor({
+      _id: "rt13Rider0000001",
+      name: "Rider",
+      type: "character",
+      isOwner: true,
+      items: [
+        {
+          _id: "wpnShadow0000001",
+          name: "Mounted Techniques Manual",
+          type: "weapon",
+          system: { identifier: "mounted-techniques" },
+        },
+        {
+          _id: "featRealPool0001",
+          name: "Mounted Techniques",
+          type: "feat",
+          system: { identifier: "mounted-techniques" },
+        },
+      ],
+    });
+
+    const resolved = getActorFeatureByIdentifier(rider, "mounted-techniques");
+    assert.ok(resolved);
+    assert.equal(resolved.id, "featRealPool0001", "Must resolve feat:mounted-techniques, not shadowing weapon item");
+    assert.equal(resolved.type, "feat");
+  } finally {
+    env.cleanup();
+  }
+});
+

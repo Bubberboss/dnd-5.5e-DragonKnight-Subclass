@@ -26,6 +26,7 @@ import {
   findKnightOfTheSaddleEffect,
   getLinkedSteedUuid,
   setMounted,
+  syncKnightOfTheSaddleEffect,
 } from "../scripts/steed-manager.mjs";
 import {
   registerAutomations,
@@ -33,15 +34,21 @@ import {
   onPostUseActivity,
   onRestCompleted,
   onRollInitiative,
+  onCombatRecovery,
   onClassOrSubclassItemChange,
   onRenderChatMessageHTML,
   handleTrampleAttackAction,
+  handleRestoreSteedPostUse,
   handleCompleteRecoveryAction,
   handleSubjugationPostUse,
   handleSubjugationRollAction,
   handleSubjugationAssignAction,
+  handleSecondWindRestoration,
   evaluateSubjugationTarget,
   getEligibleMountsLimits,
+  getItemUsesInfo,
+  hasNativeItemUsesConsumption,
+  isResourceConsumptionEnabled,
 } from "../scripts/automations.mjs";
 import { initializeModule, onReady, createModuleApi } from "../scripts/main.mjs";
 
@@ -651,6 +658,7 @@ test("Phase 4: main.mjs initializeModule & onReady wire hooks and expose complet
     assert.ok(env.Hooks._listeners.has("dnd5e.postUseActivity"));
     assert.ok(env.Hooks._listeners.has("dnd5e.restCompleted"));
     assert.ok(env.Hooks._listeners.has("dnd5e.rollInitiative"));
+    assert.ok(env.Hooks._listeners.has("dnd5e.combatRecovery"));
     assert.ok(env.Hooks._listeners.has("renderChatMessageHTML"));
 
     const api = env.game.modules.get(MODULE_ID).api;
@@ -666,3 +674,389 @@ test("Phase 4: main.mjs initializeModule & onReady wire hooks and expose complet
     env.cleanup();
   }
 });
+
+test("Phase 4 regression (RT-1): Knight of the Saddle triggers via dnd5e.combatRecovery (Combat Tracker) and deduplicates with dnd5e.rollInitiative", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(
+      makeDragonKnightActor({
+        id: "rt1Rider00000001",
+        level: 15,
+        str: 20,
+        mountedTechniquesSpent: 3,
+      })
+    );
+    await setMounted(rider, true);
+    const combatant = { id: "cmb0000000000001", actor: rider };
+
+    // Non-initiative combatRecovery period does nothing
+    const turnStart = await onCombatRecovery(combatant, ["turnStart"], {});
+    assert.equal(turnStart.ok, false);
+    assert.equal(rider.items.get("itmMountTech0001").system.uses.spent, 3);
+
+    // Combat Tracker initiative roll fires dnd5e.combatRecovery(["initiative"]) -> regains 1 (3 -> 2)
+    const trackerRoll = await onCombatRecovery(combatant, ["initiative"], {});
+    assert.equal(trackerRoll.ok, true);
+    assert.equal(trackerRoll.regained, 1);
+    assert.equal(rider.items.get("itmMountTech0001").system.uses.spent, 2);
+
+    // Immediately following dnd5e.rollInitiative from the same sheet roll is deduplicated (remains 2, NOT 1)
+    const dupSheetHook = await onRollInitiative(rider, [combatant]);
+    assert.equal(dupSheetHook.regained, 0);
+    assert.equal(dupSheetHook.reason, "deduplicated");
+    assert.equal(rider.items.get("itmMountTech0001").system.uses.spent, 2);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 4 regression (RT-2): Cloned activity.item in postUseActivity updates live actor item, matches clone by ID, and handles last native Second Wind use", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(
+      makeDragonKnightActor({
+        id: "rt2Rider00000001",
+        level: 5,
+        str: 18,
+        mountedTechniquesSpent: 2,
+        secondWindMax: 2,
+        secondWindSpent: 1, // 1 remaining
+      })
+    );
+
+    const livePool = rider.items.get("itmMountTech0001");
+    const liveSecondWind = rider.items.get("itmSecondWnd0001");
+
+    // (a) Simulate dnd5e ActivityMixin#use cloning the item with keepId: true before postUseActivity
+    const clonedPool = livePool.clone({}, { keepId: true });
+    const clonedRegainAct = clonedPool.system.activities.get("actRegainSW00001");
+    assert.notStrictEqual(clonedRegainAct.item, livePool, "Activity item must be a distinct clone");
+
+    const resClone = await onPostUseActivity(clonedRegainAct, {}, {});
+    assert.equal(resClone.ok, true);
+    assert.equal(livePool.system.uses.spent, 1, "Must decrement LIVE pool item spent (2 -> 1), not clone");
+    assert.equal(clonedPool.system.uses.spent, 2, "Stale clone must not be the target of update");
+    assert.equal(liveSecondWind.system.uses.spent, 2, "Must spend 1 Second Wind (1 -> 2)");
+
+    // (b) hasNativeItemUsesConsumption matches cloned activity.item against live targetItem by ID
+    const selfConsumeClone = livePool.clone({}, { keepId: true });
+    const selfConsumeAct = {
+      item: selfConsumeClone,
+      consumption: { targets: [{ type: "itemUses", target: "", value: "1" }] },
+    };
+    assert.equal(
+      hasNativeItemUsesConsumption(selfConsumeAct, "mounted-techniques", livePool),
+      true,
+      "Empty target itemUses must match cloned activity.item by ID"
+    );
+
+    // (c) Native Second Wind consumption that spends the player's LAST Second Wind use before postUseActivity
+    // liveSecondWind now has spent === 2 / max === 2 (0 remaining) because native consume already ran
+    const nativeSwActivity = {
+      type: "utility",
+      name: "Regain via Second Wind",
+      actor: rider,
+      item: livePool.clone({}, { keepId: true }),
+      flags: { [MODULE_ID]: { activityRole: ACTIVITY_ROLES.REGAIN_TECHNIQUE_SECOND_WIND } },
+      consumption: {
+        targets: [{ type: "itemUses", target: "feat:second-wind", value: "1" }],
+      },
+    };
+    const resLastSw = await handleSecondWindRestoration(
+      rider,
+      ACTIVITY_ROLES.REGAIN_TECHNIQUE_SECOND_WIND,
+      { activity: nativeSwActivity, usageConfig: { consume: { resources: [0] } } }
+    );
+    assert.equal(resLastSw.ok, true, "Must still restore target use when last Second Wind was already natively spent");
+    assert.equal(livePool.system.uses.spent, 0, "Live pool spent should decrement (1 -> 0)");
+    assert.equal(liveSecondWind.system.uses.spent, 2, "Must NOT double-spend Second Wind");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 4 regression (RT-3): Subjugation targeting synthetic unlinked canvas Token unwraps to World Actor UUID", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt3SubjRider0001", level: 9 }));
+    const worldDrake = env.addActor(
+      makeSteedNpc({
+        id: "rt3WorldDrake001",
+        name: "Young Zephyr Drake",
+        creatureType: "dragon",
+        size: "lg",
+        cr: 2,
+        int: 5,
+        flySpeed: 80,
+        isOwner: true,
+      })
+    );
+    const synthTokenDrake = env.addTokenActor(worldDrake, {
+      sceneId: "scene00000000009",
+      tokenId: "token00000000009",
+      isOwner: true,
+    });
+
+    env.game.user.targets = new Set([{ actor: synthTokenDrake }]);
+    const postRes = await handleSubjugationPostUse(rider);
+    assert.equal(postRes.ok, true);
+    assert.equal(
+      postRes.message.getFlag(MODULE_ID, FLAGS.CHAT_CARD).targetUuid,
+      worldDrake.uuid,
+      "Subjugation card must store World Actor UUID rather than Scene.*.Token.*.Actor.*"
+    );
+
+    const assignRes = await handleSubjugationAssignAction(postRes.message);
+    assert.equal(assignRes.ok, true);
+    assert.equal(getLinkedSteedUuid(rider), worldDrake.uuid);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 4 regression (RT-5): Multiplayer item hook guards on userId and syncKnightOfTheSaddleEffect cleans up duplicates", async () => {
+  const env = createFoundryEnvironment({ isGM: false, userId: "player1" });
+  try {
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt5Rider00000001", level: 14 }));
+    await setMounted(rider, true);
+    const fighterClass = rider.items.get("clsFighter000001");
+    fighterClass.system.levels = 15;
+
+    // Hook triggered by another user ("gmUser") must be ignored on player1's client
+    const ignored = await onClassOrSubclassItemChange(fighterClass, {}, {}, "gmUser");
+    assert.equal(ignored, null);
+    assert.equal(findKnightOfTheSaddleEffect(rider), null);
+
+    // Hook triggered by current user ("player1") creates exactly 1 ActiveEffect
+    const created = await onClassOrSubclassItemChange(fighterClass, {}, {}, "player1");
+    assert.ok(created);
+    assert.equal(rider.effects.size, 1);
+
+    // If duplicate KoS effects already exist, syncKnightOfTheSaddleEffect deletes extras
+    await rider.createEmbeddedDocuments("ActiveEffect", [
+      {
+        name: "Duplicate KoS",
+        flags: { [MODULE_ID]: { [FLAGS.KNIGHT_OF_THE_SADDLE_EFFECT]: true } },
+        system: { changes: [] },
+      },
+    ]);
+    assert.equal(rider.effects.size, 2);
+    await syncKnightOfTheSaddleEffect(rider);
+    assert.equal(rider.effects.size, 1, "Duplicate Knight of the Saddle effects must be cleaned up");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 4 regression (RT-6): Unchecking resources in Usage Dialog (usageConfig.consume.resources = []) bypasses pool guard and consumption", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(
+      makeDragonKnightActor({
+        id: "rt6Rider00000001",
+        level: 5,
+        str: 18,
+        mountedTechniquesSpent: 4, // 0 remaining
+      })
+    );
+    const steed = env.addActor(makeSteedNpc({ id: "rt6Steed00000001", isOwner: true }));
+    await assignSteed(rider, steed, { silent: true });
+
+    const trampleAct = rider.items.get("itmTrample000001").system.activities.get("actTrample000001");
+
+    // Unchecked resources array [] on activity with consumption targets -> consumption disabled
+    assert.equal(isResourceConsumptionEnabled({ consume: { resources: [] } }, trampleAct), false);
+    assert.equal(isResourceConsumptionEnabled({ consume: { resources: [0] } }, trampleAct), true);
+
+    // preUseActivity must NOT block when user unchecked consumption in Usage Dialog
+    assert.equal(onPreUseActivity(trampleAct, { consume: { resources: [] } }), undefined);
+    // postUseActivity must still post Trample card without failing
+    const postRes = await onPostUseActivity(trampleAct, { consume: { resources: [] } }, {});
+    assert.equal(postRes.ok, true);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 4 regression (RT-10): Subjugation floors fractional CR DC to integer and strips multi-parenthetical name suffixes", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const riderLv7 = env.addActor(makeDragonKnightActor({ id: "rt10Rider0000001", level: 7 }));
+    const warhorse = env.addActor(
+      makeSteedNpc({
+        id: "rt10Horse0000001",
+        name: "Warhorse",
+        creatureType: "beast",
+        size: "lg",
+        cr: 0.5,
+        int: 2,
+        flySpeed: 0,
+      })
+    );
+
+    const horseEval = evaluateSubjugationTarget(riderLv7, warhorse);
+    assert.equal(horseEval.eligible, true);
+    assert.equal(horseEval.dc, 8, "CR 1/2 must floor 8 + 0.5 to DC 8");
+
+    env.game.user.targets = new Set([{ actor: warhorse }]);
+    const cardRes = await handleSubjugationPostUse(riderLv7);
+    assert.ok(cardRes.message.content.includes("DC 8"));
+    assert.equal(cardRes.message.content.includes("8.5"), false);
+
+    // Multi-parenthetical token suffix still matches Eligible Mounts table ("Hippogriff")
+    const injuredHippo = env.addActor(
+      makeSteedNpc({
+        id: "rt10Hippo0000001",
+        name: "Hippogriff (Injured) (2)",
+        creatureType: "monstrosity",
+        size: "lg",
+        cr: 1,
+        int: 2,
+        flySpeed: 60,
+      })
+    );
+    const hippoEval = evaluateSubjugationTarget(riderLv7, injuredHippo);
+    assert.equal(hippoEval.eligible, true);
+    assert.equal(hippoEval.checks.type.isEligibleSpecial, true);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 4 regression (RT-11): Recovery handles maxHp=1, effectiveMax, double-click race, atomic flag update, and GM-authored card clicked by Player", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt11Rider0000001", level: 3 }));
+
+    // 1. maxHp = 1 displays halfHp = 1 (never "0 HP")
+    const tinySteed = env.addActor(
+      makeSteedNpc({ id: "rt11Tiny00000001", name: "Fragile Pony", hp: 0, maxHp: 1, isOwner: true })
+    );
+    await assignSteed(rider, tinySteed, { silent: true });
+    const tinyPost = await handleRestoreSteedPostUse(rider);
+    assert.equal(tinyPost.halfHp, 1);
+    assert.ok(tinyPost.message.content.includes("recovers to 1 HP"));
+    assert.ok(tinyPost.message.content.includes("Complete 1-Minute Recovery (1 HP)"));
+    assert.equal(tinyPost.message.content.includes("recovers to 0 HP"), false);
+
+    // 2. effectiveMax overrides raw max (e.g. max HP reduced from 20 to 10 via tempmax)
+    const weakenedSteed = env.addActor(
+      makeSteedNpc({ id: "rt11Weak00000001", name: "Warhorse", hp: 0, maxHp: 20, isOwner: true })
+    );
+    weakenedSteed.system.attributes.hp.effectiveMax = 10;
+    await assignSteed(rider, weakenedSteed, { silent: true });
+    const weakPost = await handleRestoreSteedPostUse(rider);
+    assert.equal(weakPost.halfHp, 5);
+
+    // 3. Double-click race guard + single atomic message.update call
+    let msgUpdateCount = 0;
+    const origMsgUpdate = weakPost.message.update.bind(weakPost.message);
+    weakPost.message.update = async (changes) => {
+      msgUpdateCount++;
+      return origMsgUpdate(changes);
+    };
+    const origSteedUpdate = weakenedSteed.update.bind(weakenedSteed);
+    let releaseSteedUpdate;
+    weakenedSteed.update = async (changes) => {
+      await new Promise((r) => {
+        releaseSteedUpdate = r;
+      });
+      return origSteedUpdate(changes);
+    };
+
+    const btn = new MockElement("button", { "data-ood-dk-action": CHAT_ACTIONS.COMPLETE_RECOVERY });
+    const firstClickP = handleCompleteRecoveryAction(weakPost.message, btn);
+    const secondClickRes = await handleCompleteRecoveryAction(weakPost.message, btn);
+    assert.equal(secondClickRes.ok, false);
+    assert.equal(secondClickRes.reason, "in-flight");
+    assert.equal(btn.disabled, true);
+
+    releaseSteedUpdate();
+    const firstClickRes = await firstClickP;
+    assert.equal(firstClickRes.ok, true);
+    assert.equal(firstClickRes.hp, 5);
+    assert.equal(msgUpdateCount, 1, "Flag persistence must use a single atomic message.update()");
+
+    // 4. GM-authored card (message.isOwner === false) clicked by Player who owns steed
+    const gmCard = await env.ChatMessage.create({
+      content: "<div>GM card</div>",
+      flags: {
+        [MODULE_ID]: {
+          [FLAGS.CHAT_CARD]: {
+            type: "restore-steed",
+            riderUuid: rider.uuid,
+            steedUuid: tinySteed.uuid,
+            halfHp: 1,
+          },
+          [FLAGS.RECOVERY_COMPLETED]: false,
+        },
+      },
+    });
+    gmCard.isOwner = false;
+    const gmBtn = new MockElement("button", { "data-ood-dk-action": CHAT_ACTIONS.COMPLETE_RECOVERY });
+
+    const gmClickRes = await handleCompleteRecoveryAction(gmCard, gmBtn);
+    assert.equal(gmClickRes.ok, true, "Must heal owned steed without throwing PermissionError on GM card");
+    assert.equal(gmBtn.disabled, true);
+
+    // Re-clicking or re-rendering the GM card in the same session stays completed locally
+    const gmRetry = await handleCompleteRecoveryAction(gmCard, gmBtn);
+    assert.equal(gmRetry.ok, false);
+    assert.equal(gmRetry.reason, "already-completed");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 4 regression (RT-13): Subjugation chat actions strictly require rider.isOwner === true", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const rider = env.addActor(makeDragonKnightActor({ id: "rt13SubjRider001" }));
+    const horse = env.addActor(makeSteedNpc({ id: "rt13SubjHorse001", isOwner: true }));
+    rider.isOwner = undefined;
+
+    const msg = await env.ChatMessage.create({
+      content: "",
+      flags: {
+        [MODULE_ID]: {
+          [FLAGS.CHAT_CARD]: {
+            type: "subjugation",
+            riderUuid: rider.uuid,
+            targetUuid: horse.uuid,
+          },
+        },
+      },
+    });
+
+    const rollRes = await handleSubjugationRollAction(msg);
+    assert.equal(rollRes.ok, false);
+    assert.equal(rollRes.reason, "not-owner");
+
+    const assignRes = await handleSubjugationAssignAction(msg);
+    assert.equal(assignRes.ok, false);
+    assert.equal(assignRes.reason, "rider-not-owner");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Phase 4 regression (C7): Negative techniqueMod with max(0, @dragonKnight.techniqueMod) clamps pool uses to 0", () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const weakFighter = env.addActor(
+      makeDragonKnightActor({
+        id: "c7WeakFighter001",
+        str: 8, // -1
+        dex: 8, // -1
+        mountedTechniquesMax: "max(0, @dragonKnight.techniqueMod)",
+        mountedTechniquesSpent: 0,
+      })
+    );
+    const pool = weakFighter.items.get("itmMountTech0001");
+    const info = getItemUsesInfo(pool, weakFighter);
+    assert.deepEqual(info, { max: 0, spent: 0, remaining: 0 });
+  } finally {
+    env.cleanup();
+  }
+});
+

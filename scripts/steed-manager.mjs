@@ -175,8 +175,52 @@ export function getLinkedSteedUuid(actor) {
 }
 
 /**
+ * Check whether a Document or UUID points into a Compendium pack rather than a World Actor.
+ * @param {any} doc
+ * @returns {boolean}
+ */
+export function isCompendiumActor(doc) {
+  if (!doc) return false;
+  if (typeof doc === "string") {
+    return doc.trim().startsWith("Compendium.");
+  }
+  return Boolean(
+    doc.pack ||
+      doc.inCompendium ||
+      (typeof doc.uuid === "string" && doc.uuid.startsWith("Compendium.")),
+  );
+}
+
+/**
+ * Unwrap a TokenDocument or synthetic Token Actor into its persistent World base Actor.
+ * Returns null if a synthetic token has no resolvable World Actor.
+ * @param {any} doc
+ * @returns {any | null}
+ */
+export function unwrapWorldActor(doc) {
+  if (!doc) return null;
+
+  if (doc.documentName === "Token") {
+    const byId = doc.actorId ? globalThis.game?.actors?.get?.(doc.actorId) : null;
+    if (byId) return byId;
+    if (doc.actor) return unwrapWorldActor(doc.actor);
+    return null;
+  }
+
+  if (doc.isToken) {
+    return (
+      doc.baseActor ??
+      (doc.id ? globalThis.game?.actors?.get?.(doc.id) : null) ??
+      null
+    );
+  }
+
+  return doc;
+}
+
+/**
  * Resolve the rider's linked Tamed Steed Actor synchronously.
- * Guards against missing/deleted actors and circular self-references.
+ * Guards against missing/deleted actors, Compendium index stubs, and circular self-references.
  * @param {any} actor
  * @returns {any | null}
  */
@@ -184,12 +228,20 @@ export function getLinkedSteed(actor) {
   if (!actor) return null;
   const uuid = getLinkedSteedUuid(actor);
   if (!uuid) return null;
+  if (isCompendiumActor(uuid)) return null;
 
-  const steed = resolveUuidSync(uuid);
+  const rawSteed = resolveUuidSync(uuid);
+  if (!rawSteed) return null;
+  if (isCompendiumActor(rawSteed)) return null;
+
+  const steed = rawSteed.isToken || rawSteed.documentName === "Token"
+    ? unwrapWorldActor(rawSteed)
+    : rawSteed;
   if (!steed) return null;
+  if (isCompendiumActor(steed)) return null;
   if (steed === actor) return null;
   if (steed.uuid && actor.uuid && steed.uuid === actor.uuid) return null;
-  if (steed.documentName && steed.documentName !== "Actor") return null;
+  if (steed.documentName !== "Actor") return null;
 
   return steed;
 }
@@ -302,6 +354,17 @@ export async function syncKnightOfTheSaddleEffect(actor, { mounted } = {}) {
 
   if (shouldBeActive) {
     if (primaryEffect) {
+      const duplicateEffects = existingEffects.slice(1);
+      if (duplicateEffects.length > 0) {
+        const dupIds = duplicateEffects.map((e) => e.id ?? e._id).filter(Boolean);
+        if (dupIds.length > 0 && typeof actor.deleteEmbeddedDocuments === "function") {
+          await actor.deleteEmbeddedDocuments("ActiveEffect", dupIds);
+        } else {
+          for (const dup of duplicateEffects) {
+            if (typeof dup.delete === "function") await dup.delete();
+          }
+        }
+      }
       if (primaryEffect.disabled && typeof primaryEffect.update === "function") {
         await primaryEffect.update({ disabled: false });
       }
@@ -323,7 +386,7 @@ export async function syncKnightOfTheSaddleEffect(actor, { mounted } = {}) {
       system: {
         changes: [
           {
-            key: "system.attributes.init.bonus",
+            key: "system.attributes.init.roll.bonus",
             value: "@prof",
             type: "add",
             priority: null,
@@ -433,22 +496,44 @@ export function validateSteedAssignment(
     return { valid: false, reason: localize(reasonKey), reasonKey, warnings };
   }
 
+  const resolvedSteed =
+    steedActor.isToken || steedActor.documentName === "Token"
+      ? unwrapWorldActor(steedActor)
+      : steedActor;
+
+  if (!resolvedSteed) {
+    const reasonKey = "OOD_DK.Notifications.InvalidDropData";
+    return { valid: false, reason: localize(reasonKey), reasonKey, warnings };
+  }
+
+  if (isCompendiumActor(resolvedSteed)) {
+    const reasonKey = "OOD_DK.Notifications.CompendiumActorNotAllowed";
+    const reasonData = { name: resolvedSteed.name ?? "" };
+    return {
+      valid: false,
+      reason: localize(reasonKey, reasonData),
+      reasonKey,
+      reasonData,
+      warnings,
+    };
+  }
+
   if (
-    steedActor === riderActor ||
-    (steedActor.uuid && riderActor.uuid && steedActor.uuid === riderActor.uuid)
+    resolvedSteed === riderActor ||
+    (resolvedSteed.uuid && riderActor.uuid && resolvedSteed.uuid === riderActor.uuid)
   ) {
     const reasonKey = "OOD_DK.Notifications.CannotAssignSelf";
     return { valid: false, reason: localize(reasonKey), reasonKey, warnings };
   }
 
-  if (steedActor.type !== "npc") {
+  if (resolvedSteed.type !== "npc") {
     const reasonKey = "OOD_DK.Notifications.InvalidActorType";
     return { valid: false, reason: localize(reasonKey), reasonKey, warnings };
   }
 
-  if (steedActor.isOwner !== true) {
+  if (resolvedSteed.isOwner !== true) {
     const reasonKey = "OOD_DK.Notifications.NotOwner";
-    const reasonData = { name: steedActor.name ?? "" };
+    const reasonData = { name: resolvedSteed.name ?? "" };
     return {
       valid: false,
       reason: localize(reasonKey, reasonData),
@@ -459,10 +544,10 @@ export function validateSteedAssignment(
   }
 
   if (!allowAnyType) {
-    const creatureType = getSteedCreatureType(steedActor);
+    const creatureType = getSteedCreatureType(resolvedSteed);
     if (!ALLOWED_STEED_TYPES.includes(creatureType)) {
       const reasonKey = "OOD_DK.Notifications.InvalidCreatureType";
-      const reasonData = { name: steedActor.name ?? "" };
+      const reasonData = { name: resolvedSteed.name ?? "" };
       return {
         valid: false,
         reason: localize(reasonKey, reasonData),
@@ -473,9 +558,9 @@ export function validateSteedAssignment(
     }
   }
 
-  if (steedActor.prototypeToken?.actorLink === false) {
+  if (resolvedSteed.prototypeToken?.actorLink === false) {
     const warnKey = "OOD_DK.Notifications.UnlinkedTokenWarning";
-    const warnData = { steed: steedActor.name ?? "" };
+    const warnData = { steed: resolvedSteed.name ?? "" };
     warnings.push({
       key: warnKey,
       data: warnData,
@@ -483,7 +568,7 @@ export function validateSteedAssignment(
     });
   }
 
-  return { valid: true, reason: null, reasonKey: null, warnings };
+  return { valid: true, reason: null, reasonKey: null, warnings, steed: resolvedSteed };
 }
 
 /**
@@ -512,6 +597,8 @@ export async function assignSteed(
     };
   }
 
+  const resolvedSteed = validation.steed ?? steedActor;
+
   if (riderActor.isOwner === false) {
     const reasonKey = "OOD_DK.Notifications.NotOwner";
     const reason = localize(reasonKey, { name: riderActor.name ?? "" });
@@ -521,7 +608,7 @@ export async function assignSteed(
     return { ok: false, valid: false, reason, reasonKey, warnings: [] };
   }
 
-  await riderActor.setFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID, steedActor.uuid);
+  await riderActor.setFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID, resolvedSteed.uuid);
 
   if (!silent) {
     for (const warning of validation.warnings) {
@@ -529,7 +616,7 @@ export async function assignSteed(
     }
     globalThis.ui?.notifications?.info?.(
       localize("OOD_DK.Notifications.SteedAssigned", {
-        steed: steedActor.name ?? "",
+        steed: resolvedSteed.name ?? "",
         rider: riderActor.name ?? "",
       }),
     );
@@ -542,7 +629,7 @@ export async function assignSteed(
   return {
     ok: true,
     valid: true,
-    steed: steedActor,
+    steed: resolvedSteed,
     reason: null,
     reasonKey: null,
     warnings: validation.warnings,
@@ -564,8 +651,10 @@ export async function clearSteed(riderActor, { silent = false } = {}) {
     await riderActor.setFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID, null);
   }
 
+  let renderedViaMounted = false;
   if (isMounted(riderActor)) {
     await setMounted(riderActor, false);
+    renderedViaMounted = true;
   }
 
   if (!silent) {
@@ -576,7 +665,11 @@ export async function clearSteed(riderActor, { silent = false } = {}) {
     );
   }
 
-  if (riderActor.sheet?.rendered && typeof riderActor.sheet.render === "function") {
+  if (
+    !renderedViaMounted &&
+    riderActor.sheet?.rendered &&
+    typeof riderActor.sheet.render === "function"
+  ) {
     riderActor.sheet.render();
   }
 
@@ -647,6 +740,8 @@ export function getSteedMeleeAttacks(steedActor) {
 
 /**
  * Find an embedded feature/item on an Actor by its dnd5e identifier (or module identifier flag).
+ * Prefers `feat:${identifier}` in `identifiedItems` so non-feat items with the same identifier
+ * do not shadow class features.
  * @param {any} actor
  * @param {string} identifier
  * @returns {any | null}
@@ -654,23 +749,34 @@ export function getSteedMeleeAttacks(steedActor) {
 export function getActorFeatureByIdentifier(actor, identifier) {
   if (!actor || !identifier) return null;
 
-  // Prefer dnd5e 6.x identifiedItems index when present
+  // Prefer dnd5e 6.x identifiedItems typed lookup (`feat:identifier`) first
   const identified = actor.identifiedItems;
   if (identified && typeof identified.get === "function") {
-    const directSet = identified.get(identifier) ?? identified.get(`feat:${identifier}`);
-    const first =
+    const typedSet = identified.get(`feat:${identifier}`);
+    const typedFirst =
+      typeof typedSet?.first === "function"
+        ? typedSet.first()
+        : iterateCollection(typedSet)[0];
+    if (typedFirst) return typedFirst;
+
+    const directSet = identified.get(identifier);
+    const directFirst =
       typeof directSet?.first === "function"
         ? directSet.first()
         : iterateCollection(directSet)[0];
-    if (first) return first;
+    if (directFirst) return directFirst;
   }
 
+  let fallbackMatch = null;
   for (const item of iterateCollection(actor.items)) {
     if (!item) continue;
     const itemId = item.system?.identifier ?? item.identifier;
-    if (itemId === identifier) return item;
-    if (readModuleFlag(item, "identifier") === identifier) return item;
+    const matches =
+      itemId === identifier || readModuleFlag(item, "identifier") === identifier;
+    if (!matches) continue;
+    if (item.type === "feat") return item;
+    fallbackMatch ??= item;
   }
 
-  return null;
+  return fallbackMatch;
 }

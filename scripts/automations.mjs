@@ -38,9 +38,14 @@ import {
   localize,
   resolveUuidSync,
   syncKnightOfTheSaddleEffect,
+  unwrapWorldActor,
 } from "./steed-manager.mjs";
 
 const REGISTERED_HOOKS = new WeakSet();
+const RECENT_INITIATIVE_REGAINS = new WeakMap();
+const INITIATIVE_DEDUP_WINDOW_MS = 1000;
+const IN_FLIGHT_RECOVERY_MESSAGES = new Set();
+const LOCAL_COMPLETED_RECOVERY_MESSAGES = new Map();
 
 const SIZE_LABELS = Object.freeze({
   tiny: "Tiny",
@@ -233,12 +238,16 @@ export function getItemUsesInfo(item, actor = null) {
 
   let max = NaN;
   if (typeof uses.max === "number" && Number.isFinite(uses.max)) {
-    max = uses.max;
+    max = Math.max(0, uses.max);
   } else if (typeof uses.max === "string") {
     const trimmed = uses.max.trim();
     if (trimmed !== "" && Number.isFinite(Number(trimmed))) {
-      max = Number(trimmed);
-    } else if (trimmed === "@dragonKnight.techniqueMod" && actor) {
+      max = Math.max(0, Number(trimmed));
+    } else if (
+      actor &&
+      (trimmed === "@dragonKnight.techniqueMod" ||
+        /^max\(\s*0\s*,\s*@dragonKnight\.techniqueMod\s*\)$/i.test(trimmed))
+    ) {
       max = Math.max(0, computeTechniqueMod(actor));
     }
   }
@@ -254,6 +263,27 @@ export function getItemUsesInfo(item, actor = null) {
   }
 
   return { max: 0, spent, remaining: 0 };
+}
+
+/**
+ * Resolve the live embedded Item document on an Actor when `sourceItem` may be a
+ * cloned snapshot (as passed into `dnd5e.preUseActivity` / `dnd5e.postUseActivity`).
+ * @param {any} actor
+ * @param {any} sourceItem
+ * @param {string | null} [fallbackIdentifier]
+ * @returns {any | null}
+ */
+function resolveLiveActorItem(actor, sourceItem, fallbackIdentifier = null) {
+  const sourceId = sourceItem?.id ?? sourceItem?._id ?? null;
+  if (sourceId && typeof actor?.items?.get === "function") {
+    const live = actor.items.get(sourceId);
+    if (live) return live;
+  }
+  if (fallbackIdentifier) {
+    const byId = getActorFeatureByIdentifier(actor, fallbackIdentifier);
+    if (byId) return byId;
+  }
+  return sourceItem ?? null;
 }
 
 /**
@@ -278,6 +308,7 @@ export function findSecondWindItem(actor) {
 /**
  * Determine whether an Activity already declares a native `itemUses` consumption
  * target for a given feature identifier / Item document (so we never double-spend).
+ * Compares by ID/UUID in addition to object identity because dnd5e clones `activity.item`.
  * @param {any} activity
  * @param {string} featureIdentifier
  * @param {any} [targetItem]
@@ -299,10 +330,19 @@ export function hasNativeItemUsesConsumption(activity, featureIdentifier, target
       .map((v) => String(v).trim().toLowerCase()),
   );
 
+  const actItem = activity?.item ?? null;
+  const actItemId = actItem?.id ?? actItem?._id ?? null;
+  const targetItemId = targetItem?.id ?? targetItem?._id ?? null;
+  const isSameItem =
+    Boolean(targetItem && actItem) &&
+    (actItem === targetItem ||
+      (Boolean(actItemId) && Boolean(targetItemId) && actItemId === targetItemId) ||
+      (Boolean(actItem.uuid) && Boolean(targetItem.uuid) && actItem.uuid === targetItem.uuid));
+
   for (const entry of targets) {
     if (!entry || entry.type !== "itemUses") continue;
     const rawTarget = String(entry.target ?? "").trim().toLowerCase();
-    if (!rawTarget && targetItem && activity?.item === targetItem) {
+    if (!rawTarget && isSameItem) {
       return true;
     }
     if (rawTarget && expectedValues.has(rawTarget)) {
@@ -314,15 +354,23 @@ export function hasNativeItemUsesConsumption(activity, featureIdentifier, target
 }
 
 /**
- * Check whether resource consumption is explicitly disabled on a usageConfig.
+ * Check whether resource consumption is enabled on a usageConfig.
+ * Handles dnd5e 6.x Usage Dialog `usageConfig.consume.resources` arrays (`[]` when unchecked).
  * @param {any} usageConfig
+ * @param {any} [activity]
  * @returns {boolean}
  */
-function isResourceConsumptionEnabled(usageConfig) {
+export function isResourceConsumptionEnabled(usageConfig, activity = null) {
   if (!usageConfig) return true;
   if (usageConfig.consume === false) return false;
   if (usageConfig.consume && typeof usageConfig.consume === "object") {
     if (usageConfig.consume.resources === false) return false;
+    if (Array.isArray(usageConfig.consume.resources)) {
+      const targets = iterateCollection(activity?.consumption?.targets);
+      if (targets.length > 0 && usageConfig.consume.resources.length === 0) {
+        return false;
+      }
+    }
   }
   return true;
 }
@@ -409,15 +457,15 @@ export function getEligibleMountsLimits(fighterLevel) {
 }
 
 /**
- * Normalize a creature name for Eligible Mounts table comparison (strips trailing
- * token numbering / parentheticals such as "Hippogriff (2)" or "Wyvern #1" while
+ * Normalize a creature name for Eligible Mounts table comparison (strips repeated trailing
+ * token numbering / parentheticals such as "Hippogriff (Injured) (2)" or "Wyvern #1" while
  * keeping "Young Zephyr Drake" distinct from "Zephyr Drake").
  * @param {string} name
  * @returns {string}
  */
 function normalizeCreatureName(name) {
   return String(name ?? "")
-    .replace(/\s*(?:#\d+|\(\d+\)|\([^)]*\))$/g, "")
+    .replace(/(?:\s*(?:#\d+|\([^)]*\)))+$/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
@@ -490,7 +538,7 @@ export function evaluateSubjugationTarget(riderActor, targetActor) {
   const flySpeed = getActorFlySpeed(targetActor);
   const flyPass = flySpeed <= 0 || limits.allowFly;
 
-  const dc = 8 + cr;
+  const dc = Math.floor(8 + cr);
   const eligible = typePass && sizePass && crPass && intPass && flyPass;
 
   const typeDisplay = creatureType
@@ -513,14 +561,14 @@ export function evaluateSubjugationTarget(riderActor, targetActor) {
 }
 
 /**
- * Format a numeric DC cleanly (integers without decimals, fractional CRs preserved).
+ * Format a numeric DC cleanly as an integer (5e rounds down fractional values).
  * @param {number} dc
  * @returns {string}
  */
 function formatDC(dc) {
   const numeric = Number(dc);
   if (!Number.isFinite(numeric)) return "8";
-  return Number.isInteger(numeric) ? String(numeric) : String(numeric);
+  return String(Math.floor(numeric));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -562,12 +610,20 @@ export async function consumeMountedTechniqueUse(actor) {
 
 /**
  * Validate preconditions before a Second Wind restoration activity executes.
+ * Always resolves the live embedded target Item from `actor.items` so cloned
+ * items from `dnd5e.preUseActivity` / `dnd5e.postUseActivity` are never mutated.
  * @param {any} actor
  * @param {string} role
  * @param {any} [sourceItem]
+ * @param {{ skipSecondWindRemainingCheck?: boolean }} [options]
  * @returns {{ ok: boolean, reason?: string, targetItem?: any, secondWind?: any }}
  */
-export function validateSecondWindRestoration(actor, role, sourceItem = null) {
+export function validateSecondWindRestoration(
+  actor,
+  role,
+  sourceItem = null,
+  { skipSecondWindRemainingCheck = false } = {},
+) {
   if (!actor || actor.isOwner === false) {
     return { ok: false, reason: "not-owner" };
   }
@@ -577,9 +633,9 @@ export function validateSecondWindRestoration(actor, role, sourceItem = null) {
       ? ITEM_IDENTIFIERS.MOUNTED_TECHNIQUES
       : ITEM_IDENTIFIERS.SUBDUE_AND_TAME;
 
-  const targetItem =
-    (getItemIdentifier(sourceItem) === targetIdentifier ? sourceItem : null) ??
-    getActorFeatureByIdentifier(actor, targetIdentifier);
+  const candidateItem =
+    getItemIdentifier(sourceItem) === targetIdentifier ? sourceItem : null;
+  const targetItem = resolveLiveActorItem(actor, candidateItem, targetIdentifier);
 
   if (!targetItem) {
     return { ok: false, reason: "no-target-feature" };
@@ -603,12 +659,14 @@ export function validateSecondWindRestoration(actor, role, sourceItem = null) {
     return { ok: false, reason: "no-second-wind", targetItem };
   }
 
-  const swUses = getItemUsesInfo(secondWind, actor);
-  if (swUses.remaining <= 0) {
-    globalThis.ui?.notifications?.warn?.(
-      localize("OOD_DK.Notifications.NoSecondWindUses", { rider: actor.name ?? "" }),
-    );
-    return { ok: false, reason: "no-second-wind-uses", targetItem, secondWind };
+  if (!skipSecondWindRemainingCheck) {
+    const swUses = getItemUsesInfo(secondWind, actor);
+    if (swUses.remaining <= 0) {
+      globalThis.ui?.notifications?.warn?.(
+        localize("OOD_DK.Notifications.NoSecondWindUses", { rider: actor.name ?? "" }),
+      );
+      return { ok: false, reason: "no-second-wind-uses", targetItem, secondWind };
+    }
   }
 
   return { ok: true, targetItem, secondWind };
@@ -617,25 +675,30 @@ export function validateSecondWindRestoration(actor, role, sourceItem = null) {
 /**
  * Execute a Second Wind restoration workflow (Mounted Techniques or Restoring Your Tamed Steed).
  * Atomically spends 1 Second Wind use (unless already natively consumed) and restores 1 use
- * on the target pool item, then posts a chat summary.
+ * on the live target pool item, then posts a chat summary.
  * @param {any} actor
  * @param {string} role
- * @param {{ activity?: any, item?: any }} [options]
+ * @param {{ activity?: any, item?: any, usageConfig?: any }} [options]
  * @returns {Promise<{ ok: boolean, reason?: string, secondWindSpent?: number, targetSpent?: number, message?: any }>}
  */
-export async function handleSecondWindRestoration(actor, role, { activity = null, item = null } = {}) {
-  const check = validateSecondWindRestoration(actor, role, item ?? activity?.item ?? null);
+export async function handleSecondWindRestoration(
+  actor,
+  role,
+  { activity = null, item = null, usageConfig = null } = {},
+) {
+  const preSecondWind = findSecondWindItem(actor);
+  const alreadyConsumedSecondWind =
+    isResourceConsumptionEnabled(usageConfig, activity) &&
+    hasNativeItemUsesConsumption(activity, ITEM_IDENTIFIERS.SECOND_WIND, preSecondWind);
+
+  const check = validateSecondWindRestoration(actor, role, item ?? activity?.item ?? null, {
+    skipSecondWindRemainingCheck: alreadyConsumedSecondWind,
+  });
   if (!check.ok) return { ok: false, reason: check.reason };
 
   const { targetItem, secondWind } = check;
   const swUses = getItemUsesInfo(secondWind, actor);
   const targetUses = getItemUsesInfo(targetItem, actor);
-
-  const alreadyConsumedSecondWind = hasNativeItemUsesConsumption(
-    activity,
-    ITEM_IDENTIFIERS.SECOND_WIND,
-    secondWind,
-  );
 
   let nextSwSpent = swUses.spent;
   if (!alreadyConsumedSecondWind) {
@@ -835,6 +898,19 @@ export async function handleTrampleAttackAction(message) {
 }
 
 /**
+ * Compute a Tamed Steed's 1-minute recovery HP target (`Math.max(1, Math.floor(effectiveMax / 2))`
+ * when max HP > 0, supporting `hp.effectiveMax` when max HP is modified by `tempmax`).
+ * @param {any} steed
+ * @returns {number}
+ */
+function computeSteedRecoveryHp(steed) {
+  const hp = steed?.system?.attributes?.hp;
+  const rawMax = hp?.effectiveMax ?? hp?.max ?? 0;
+  const maxHp = Math.max(0, Number(rawMax) || 0);
+  return maxHp > 0 ? Math.max(1, Math.floor(maxHp / 2)) : 0;
+}
+
+/**
  * Execute the Restoring Your Tamed Steed trigger: sets the owned steed to 1 HP,
  * applies the Unconscious status effect, and posts a chat card with a 1-minute recovery button.
  * @param {any} actor
@@ -857,8 +933,7 @@ export async function handleRestoreSteedPostUse(actor) {
     return { ok: false, reason: "not-owner" };
   }
 
-  const maxHp = Math.max(0, Number(steed.system?.attributes?.hp?.max ?? 0) || 0);
-  const halfHp = Math.floor(maxHp / 2);
+  const halfHp = computeSteedRecoveryHp(steed);
 
   if (typeof steed.update === "function") {
     await steed.update({ "system.attributes.hp.value": 1 });
@@ -900,70 +975,107 @@ export async function handleRestoreSteedPostUse(actor) {
 
 /**
  * Handle clicking the "Complete 1-Minute Recovery" button on a Restoring Your Tamed Steed card.
- * Heals the owned steed to floor(maxHp / 2), removes Unconscious, and marks the card completed.
+ * Heals the owned steed to at least half max HP (min 1 when max HP > 0), removes Unconscious,
+ * guards against concurrent double-clicks, and persists completion atomically.
  * @param {any} message
  * @param {HTMLButtonElement | null} [button]
  * @returns {Promise<{ ok: boolean, reason?: string, hp?: number, steed?: any }>}
  */
 export async function handleCompleteRecoveryAction(message, button = null) {
-  if (readModuleFlag(message, FLAGS.RECOVERY_COMPLETED) === true) {
+  const msgKey = message?.uuid ?? message?.id ?? null;
+
+  if (
+    readModuleFlag(message, FLAGS.RECOVERY_COMPLETED) === true ||
+    (msgKey && LOCAL_COMPLETED_RECOVERY_MESSAGES.has(msgKey))
+  ) {
     globalThis.ui?.notifications?.warn?.(
       localize("OOD_DK.Notifications.RecoveryAlreadyCompleted"),
     );
     return { ok: false, reason: "already-completed" };
   }
 
-  const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD) ?? {};
-  const rider = resolveUuidSync(cardFlags.riderUuid);
-  const steed = resolveUuidSync(cardFlags.steedUuid) ?? (rider ? getLinkedSteed(rider) : null);
+  if (msgKey && IN_FLIGHT_RECOVERY_MESSAGES.has(msgKey)) {
+    return { ok: false, reason: "in-flight" };
+  }
 
-  if (!steed) {
-    globalThis.ui?.notifications?.warn?.(
-      localize("OOD_DK.Notifications.NoSteedWarning", { rider: rider?.name ?? "" }),
+  if (msgKey) IN_FLIGHT_RECOVERY_MESSAGES.add(msgKey);
+  if (button) button.disabled = true;
+
+  try {
+    const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD) ?? {};
+    const rider = resolveUuidSync(cardFlags.riderUuid);
+    const steed = resolveUuidSync(cardFlags.steedUuid) ?? (rider ? getLinkedSteed(rider) : null);
+
+    if (!steed) {
+      if (button) button.disabled = false;
+      globalThis.ui?.notifications?.warn?.(
+        localize("OOD_DK.Notifications.NoSteedWarning", { rider: rider?.name ?? "" }),
+      );
+      return { ok: false, reason: "no-steed" };
+    }
+
+    if (steed.isOwner !== true) {
+      if (button) button.disabled = false;
+      globalThis.ui?.notifications?.warn?.(
+        localize("OOD_DK.Notifications.SteedNotOwned", { steed: steed.name ?? "" }),
+      );
+      return { ok: false, reason: "not-owner" };
+    }
+
+    const currentHp = Math.max(0, Number(steed.system?.attributes?.hp?.value ?? 0) || 0);
+    const halfHp = computeSteedRecoveryHp(steed);
+    const recoveredHp = Math.max(currentHp, halfHp);
+
+    if (typeof steed.update === "function") {
+      await steed.update({ "system.attributes.hp.value": recoveredHp });
+    }
+    if (typeof steed.toggleStatusEffect === "function") {
+      await steed.toggleStatusEffect("unconscious", { active: false });
+    }
+
+    if (msgKey) {
+      LOCAL_COMPLETED_RECOVERY_MESSAGES.set(msgKey, recoveredHp);
+    }
+
+    if (message && message.isOwner !== false) {
+      const flagUpdate = {
+        [`flags.${MODULE_ID}.${FLAGS.RECOVERY_COMPLETED}`]: true,
+      };
+      if (cardFlags && typeof cardFlags === "object") {
+        flagUpdate[`flags.${MODULE_ID}.${FLAGS.CHAT_CARD}`] = {
+          ...cardFlags,
+          recoveredHp,
+        };
+      }
+      if (typeof message.update === "function") {
+        await message.update(flagUpdate);
+      } else {
+        await writeModuleFlag(message, FLAGS.RECOVERY_COMPLETED, true);
+        if (cardFlags && typeof cardFlags === "object") {
+          await writeModuleFlag(message, FLAGS.CHAT_CARD, {
+            ...cardFlags,
+            recoveredHp,
+          });
+        }
+      }
+    }
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = localize("OOD_DK.Chat.RecoveryDone", { hp: recoveredHp });
+    }
+
+    globalThis.ui?.notifications?.info?.(
+      localize("OOD_DK.Notifications.RecoveryCompleted", {
+        steed: steed.name ?? "",
+        hp: recoveredHp,
+      }),
     );
-    return { ok: false, reason: "no-steed" };
+
+    return { ok: true, hp: recoveredHp, steed };
+  } finally {
+    if (msgKey) IN_FLIGHT_RECOVERY_MESSAGES.delete(msgKey);
   }
-
-  if (steed.isOwner !== true) {
-    globalThis.ui?.notifications?.warn?.(
-      localize("OOD_DK.Notifications.SteedNotOwned", { steed: steed.name ?? "" }),
-    );
-    return { ok: false, reason: "not-owner" };
-  }
-
-  const maxHp = Math.max(0, Number(steed.system?.attributes?.hp?.max ?? 0) || 0);
-  const currentHp = Math.max(0, Number(steed.system?.attributes?.hp?.value ?? 0) || 0);
-  const halfHp = Math.floor(maxHp / 2);
-  const recoveredHp = Math.max(currentHp, halfHp);
-
-  if (typeof steed.update === "function") {
-    await steed.update({ "system.attributes.hp.value": recoveredHp });
-  }
-  if (typeof steed.toggleStatusEffect === "function") {
-    await steed.toggleStatusEffect("unconscious", { active: false });
-  }
-
-  await writeModuleFlag(message, FLAGS.RECOVERY_COMPLETED, true);
-  if (cardFlags && typeof cardFlags === "object") {
-    await writeModuleFlag(message, FLAGS.CHAT_CARD, {
-      ...cardFlags,
-      recoveredHp,
-    });
-  }
-
-  if (button) {
-    button.disabled = true;
-    button.textContent = localize("OOD_DK.Chat.RecoveryDone", { hp: recoveredHp });
-  }
-
-  globalThis.ui?.notifications?.info?.(
-    localize("OOD_DK.Notifications.RecoveryCompleted", {
-      steed: steed.name ?? "",
-      hp: recoveredHp,
-    }),
-  );
-
-  return { ok: true, hp: recoveredHp, steed };
 }
 
 /**
@@ -1022,8 +1134,10 @@ export async function handleSubjugationPostUse(actor, { targets } = {}) {
   }
 
   const targetEntry = targetList[0];
-  const targetActor = targetEntry?.actor ?? targetEntry;
-  const evaluation = evaluateSubjugationTarget(actor, targetActor);
+  const rawTargetActor = targetEntry?.actor ?? targetEntry;
+  const worldTargetActor =
+    unwrapWorldActor(targetEntry?.document ?? rawTargetActor) ?? rawTargetActor;
+  const evaluation = evaluateSubjugationTarget(actor, rawTargetActor);
   const dcFormatted = formatDC(evaluation.dc);
 
   const renderCheckItem = (pass, text) => {
@@ -1040,7 +1154,7 @@ export async function handleSubjugationPostUse(actor, { targets } = {}) {
   );
 
   const bodyHtml = [
-    `<p><strong>${escapeHtml(localize("OOD_DK.Chat.SubjugationTarget", { name: targetActor?.name ?? "" }))}</strong></p>`,
+    `<p><strong>${escapeHtml(localize("OOD_DK.Chat.SubjugationTarget", { name: rawTargetActor?.name ?? "" }))}</strong></p>`,
     `<p class="${verdictClass}"><strong>${escapeHtml(verdictText)}</strong></p>`,
     `<ul class="ood-dk-chat-checklist">`,
     `  ${renderCheckItem(
@@ -1072,7 +1186,7 @@ export async function handleSubjugationPostUse(actor, { targets } = {}) {
 
   const rollLabel = localize("OOD_DK.Chat.RollAnimalHandling", { dc: dcFormatted });
   const assignLabel = localize("OOD_DK.Chat.AssignSubjugatedSteed", {
-    name: targetActor?.name ?? "",
+    name: worldTargetActor?.name ?? rawTargetActor?.name ?? "",
   });
 
   const actionsHtml = [
@@ -1092,7 +1206,7 @@ export async function handleSubjugationPostUse(actor, { targets } = {}) {
       [FLAGS.CHAT_CARD]: {
         type: "subjugation",
         riderUuid: actor.uuid ?? null,
-        targetUuid: targetActor?.uuid ?? null,
+        targetUuid: worldTargetActor?.uuid ?? null,
         dc: evaluation.dc,
         eligible: evaluation.eligible,
       },
@@ -1111,7 +1225,7 @@ export async function handleSubjugationRollAction(message) {
   const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD) ?? {};
   const rider = resolveUuidSync(cardFlags.riderUuid);
 
-  if (!rider || rider.isOwner === false) {
+  if (!rider || rider.isOwner !== true) {
     return { ok: false, reason: "not-owner" };
   }
 
@@ -1125,16 +1239,17 @@ export async function handleSubjugationRollAction(message) {
 
 /**
  * Handle clicking the "Assign [Target] as Tamed Steed" button on a Subjugation chat card.
- * Enforces strict Owner permission on both the rider and the target NPC actor.
+ * Unwraps synthetic token targets to their World base Actor and enforces strict Owner permission.
  * @param {any} message
  * @returns {Promise<{ ok: boolean, reason?: string, steed?: any }>}
  */
 export async function handleSubjugationAssignAction(message) {
   const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD) ?? {};
   const rider = resolveUuidSync(cardFlags.riderUuid);
-  const target = resolveUuidSync(cardFlags.targetUuid);
+  const rawTarget = resolveUuidSync(cardFlags.targetUuid);
+  const target = unwrapWorldActor(rawTarget);
 
-  if (!rider || rider.isOwner === false) {
+  if (!rider || rider.isOwner !== true) {
     return { ok: false, reason: "rider-not-owner" };
   }
 
@@ -1154,7 +1269,7 @@ export async function handleSubjugationAssignAction(message) {
 
   const result = await assignSteed(rider, target, { allowAnyType: false });
   return result.ok
-    ? { ok: true, steed: target }
+    ? { ok: true, steed: result.steed ?? target }
     : { ok: false, reason: result.reasonKey ?? "invalid" };
 }
 
@@ -1303,7 +1418,7 @@ export function onPreUseActivity(activity, usageConfig) {
     role === ACTIVITY_ROLES.MOUNTED_TECHNIQUE ||
     isMountedTechniqueItem(item)
   ) {
-    if (isResourceConsumptionEnabled(usageConfig)) {
+    if (isResourceConsumptionEnabled(usageConfig, activity)) {
       const pool = getActorFeatureByIdentifier(actor, ITEM_IDENTIFIERS.MOUNTED_TECHNIQUES);
       if (pool) {
         const { remaining } = getItemUsesInfo(pool, actor);
@@ -1352,7 +1467,7 @@ export async function onPostUseActivity(activity, usageConfig, results) {
     role === ACTIVITY_ROLES.MOUNTED_TECHNIQUE ||
     isMountedTechniqueItem(item)
   ) {
-    if (isResourceConsumptionEnabled(usageConfig)) {
+    if (isResourceConsumptionEnabled(usageConfig, activity)) {
       const pool = getActorFeatureByIdentifier(actor, ITEM_IDENTIFIERS.MOUNTED_TECHNIQUES);
       const nativelyConsumed = hasNativeItemUsesConsumption(
         activity,
@@ -1395,7 +1510,7 @@ export async function onPostUseActivity(activity, usageConfig, results) {
     role === ACTIVITY_ROLES.REGAIN_TECHNIQUE_SECOND_WIND ||
     role === ACTIVITY_ROLES.RESTORE_STEED_SECOND_WIND
   ) {
-    return handleSecondWindRestoration(actor, role, { activity, item });
+    return handleSecondWindRestoration(actor, role, { activity, item, usageConfig });
   }
 
   if (role === ACTIVITY_ROLES.RESTORE_STEED) {
@@ -1437,15 +1552,15 @@ export async function onRestCompleted(actor, result) {
 }
 
 /**
- * `dnd5e.rollInitiative(actor, combatants)`
- * Handles Knight of the Saddle (Level 15+): when mounted and rolling Initiative,
- * regains 1 expended use of Mounted Techniques if missing any.
+ * Shared handler for Knight of the Saddle (Level 15+) initiative Mounted Technique regain,
+ * deduplicated across `dnd5e.combatRecovery` (Combat Tracker rolls) and `dnd5e.rollInitiative`
+ * (sheet rolls, which also trigger `combatRecovery` when in combat).
  * @param {any} actor
- * @param {Array<any>} [_combatants]
+ * @param {{ source: "rollInitiative" | "combatRecovery", combatant?: any }} options
  * @returns {Promise<{ ok: boolean, reason?: string, regained?: number, newSpent?: number, message?: any }>}
  */
-export async function onRollInitiative(actor, _combatants) {
-  if (!actor || actor.isOwner === false) {
+async function handleKnightOfTheSaddleInitiative(actor, { source, combatant = null }) {
+  if (!actor || actor.isOwner !== true) {
     return { ok: false, reason: "not-owner" };
   }
 
@@ -1456,6 +1571,19 @@ export async function onRollInitiative(actor, _combatants) {
   ) {
     return { ok: false, reason: "ineligible" };
   }
+
+  const now = Date.now();
+  const last = RECENT_INITIATIVE_REGAINS.get(actor);
+  if (
+    last &&
+    now - last.timestamp < INITIATIVE_DEDUP_WINDOW_MS &&
+    (last.source !== source || (combatant && last.combatant === combatant))
+  ) {
+    return { ok: true, regained: 0, reason: "deduplicated" };
+  }
+
+  // Record immediately before awaits so simultaneous hooks cannot double-trigger.
+  RECENT_INITIATIVE_REGAINS.set(actor, { timestamp: now, source, combatant });
 
   await syncKnightOfTheSaddleEffect(actor);
 
@@ -1497,14 +1625,64 @@ export async function onRollInitiative(actor, _combatants) {
 }
 
 /**
+ * `dnd5e.rollInitiative(actor, combatants)`
+ * Handles Knight of the Saddle (Level 15+) when rolling Initiative from the character sheet.
+ * @param {any} actor
+ * @param {Array<any>} [combatants]
+ * @returns {Promise<{ ok: boolean, reason?: string, regained?: number, newSpent?: number, message?: any }>}
+ */
+export async function onRollInitiative(actor, combatants) {
+  const primaryCombatant = Array.isArray(combatants) ? combatants[0] ?? null : null;
+  return handleKnightOfTheSaddleInitiative(actor, {
+    source: "rollInitiative",
+    combatant: primaryCombatant,
+  });
+}
+
+/**
+ * `dnd5e.combatRecovery(combatant, periods, results)`
+ * Handles Knight of the Saddle (Level 15+) when Initiative is rolled from the Combat Tracker
+ * (individual dice or GM "Roll All"), where `dnd5e.rollInitiative` does not fire.
+ * @param {any} combatant
+ * @param {Array<string> | Set<string>} periods
+ * @param {any} [_results]
+ * @returns {Promise<{ ok: boolean, reason?: string, regained?: number, newSpent?: number, message?: any }>}
+ */
+export async function onCombatRecovery(combatant, periods, _results) {
+  const hasInitiativePeriod = Array.isArray(periods)
+    ? periods.includes("initiative")
+    : periods instanceof Set
+      ? periods.has("initiative")
+      : false;
+  if (!hasInitiativePeriod) {
+    return { ok: false, reason: "not-initiative" };
+  }
+
+  const actor = combatant?.actor ?? null;
+  return handleKnightOfTheSaddleInitiative(actor, {
+    source: "combatRecovery",
+    combatant,
+  });
+}
+
+/**
  * Keep the Knight of the Saddle Active Effect synchronized when a rider's Fighter
  * class level or Dragon Knight subclass item is created, updated, or deleted.
+ * Guards on the hook's initiating `userId` so multiplayer clients never create duplicate effects.
  * @param {any} item
+ * @param {...any} args
  * @returns {Promise<any | null>}
  */
-export async function onClassOrSubclassItemChange(item) {
+export async function onClassOrSubclassItemChange(item, ...args) {
+  const maybeUserId = args.length > 0 ? args[args.length - 1] : null;
+  const userId = typeof maybeUserId === "string" ? maybeUserId : null;
+  const currentUserId = globalThis.game?.user?.id ?? null;
+  if (userId && currentUserId && userId !== currentUserId) {
+    return null;
+  }
+
   const actor = item?.actor ?? item?.parent ?? null;
-  if (!actor || actor.isOwner === false) return null;
+  if (!actor || actor.isOwner !== true) return null;
 
   const identifier = getItemIdentifier(item);
   const isFighterClass = item?.type === "class" && identifier === CLASS_IDENTIFIER;
@@ -1532,15 +1710,21 @@ export function onRenderChatMessageHTML(message, html) {
   const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD);
   if (!cardFlags) return;
 
+  const msgKey = message?.uuid ?? message?.id ?? null;
+  const isRecoveryCompleted =
+    readModuleFlag(message, FLAGS.RECOVERY_COMPLETED) === true ||
+    Boolean(msgKey && LOCAL_COMPLETED_RECOVERY_MESSAGES.has(msgKey));
+
   const buttons = root.querySelectorAll("[data-ood-dk-action]");
   for (const button of buttons) {
     const action = button.dataset?.oodDkAction ?? button.getAttribute?.("data-ood-dk-action");
 
-    if (
-      action === CHAT_ACTIONS.COMPLETE_RECOVERY &&
-      readModuleFlag(message, FLAGS.RECOVERY_COMPLETED) === true
-    ) {
-      const doneHp = cardFlags.recoveredHp ?? cardFlags.halfHp ?? 0;
+    if (action === CHAT_ACTIONS.COMPLETE_RECOVERY && isRecoveryCompleted) {
+      const doneHp =
+        cardFlags.recoveredHp ??
+        (msgKey ? LOCAL_COMPLETED_RECOVERY_MESSAGES.get(msgKey) : undefined) ??
+        cardFlags.halfHp ??
+        0;
       button.disabled = true;
       button.textContent = localize("OOD_DK.Chat.RecoveryDone", { hp: doneHp });
     }
@@ -1588,6 +1772,7 @@ export function registerAutomations() {
   hooks.on("dnd5e.postUseActivity", onPostUseActivity);
   hooks.on("dnd5e.restCompleted", onRestCompleted);
   hooks.on("dnd5e.rollInitiative", onRollInitiative);
+  hooks.on("dnd5e.combatRecovery", onCombatRecovery);
   hooks.on("renderChatMessageHTML", onRenderChatMessageHTML);
   hooks.on("createItem", onClassOrSubclassItemChange);
   hooks.on("updateItem", onClassOrSubclassItemChange);

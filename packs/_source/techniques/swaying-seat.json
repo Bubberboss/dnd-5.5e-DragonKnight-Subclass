@@ -13,7 +13,7 @@
     "source": {
       "rules": "2024",
       "revision": 1,
-      "custom": "Odyssey of the Dragonlords",
+      "custom": "",
       "book": "Odyssey of the Dragonlords",
       "page": "251",
       "license": ""
@@ -75,7 +75,6 @@
         "effects": [
           {
             "_id": "ooddkEffSwyDod01",
-            "onSave": false,
             "level": {
               "min": null,
               "max": null
@@ -143,11 +142,13 @@
       "_key": "!items.effects!ooddkTechSwySt06.ooddkEffSwyDod01",
       "name": "Swaying Seat (Dodge)",
       "type": "base",
-      "img": "icons/skills/movement/figure-running-gray.webp",
+      "img": "systems/dnd5e/icons/svg/statuses/dodging.svg",
       "origin": null,
       "transfer": false,
       "disabled": false,
-      "statuses": [],
+      "statuses": [
+        "dodging"
+      ],
       "showIcon": 1,
       "start": null,
       "duration": {

@@ -47,6 +47,7 @@
       "InvalidActorType": "Only NPC actors can be assigned as a Tamed Steed.",
       "NotOwner": "You must have Owner permission on {name} to assign it as your Tamed Steed.",
       "CannotAssignSelf": "An actor cannot be assigned as its own Tamed Steed.",
+      "CompendiumActorNotAllowed": "Compendium actors cannot be assigned directly. Import {name} into your World Actors directory first.",
       "InvalidCreatureType": "{name} is not a Beast, Monstrosity, or Dragon. Enable 'Show all owned NPCs' in the Steed Picker for GM-approved homebrew mounts.",
       "InvalidDropData": "Could not resolve the dropped Actor.",
       "SteedNotOwned": "You do not have Owner permission on {steed} to perform this action.",

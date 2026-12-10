@@ -14,7 +14,7 @@
     "source": {
       "rules": "2024",
       "revision": 1,
-      "custom": "Odyssey of the Dragonlords",
+      "custom": "",
       "book": "Odyssey of the Dragonlords",
       "page": "250",
       "license": ""
@@ -62,8 +62,8 @@
         "_id": "ooddkAdvTraitL03",
         "type": "Trait",
         "level": 3,
-        "name": "Master of the Reins",
-        "hint": "You gain proficiency and Expertise in the Animal Handling skill. If you are already proficient, you gain proficiency in another Fighter skill of your choice.",
+        "name": "Master of the Reins (Proficiency)",
+        "hint": "You gain proficiency in the Animal Handling skill. If you are already proficient, you gain proficiency in another Fighter skill of your choice.",
         "flags": {},
         "value": {
           "chosen": []
@@ -74,13 +74,31 @@
           "grants": [
             "skills:ani"
           ],
+          "mode": "default"
+        }
+      },
+      "ooddkAdvTraitE03": {
+        "_id": "ooddkAdvTraitE03",
+        "type": "Trait",
+        "level": 3,
+        "name": "Master of the Reins (Expertise)",
+        "hint": "You gain Expertise in the Animal Handling skill.",
+        "flags": {},
+        "value": {
+          "chosen": []
+        },
+        "configuration": {
+          "allowReplacements": false,
+          "choices": [],
+          "grants": [
+            "skills:ani"
+          ],
           "mode": "forcedExpertise"
         }
       },
       "ooddkAdvTechCh01": {
         "_id": "ooddkAdvTechCh01",
         "type": "ItemChoice",
-        "level": 3,
         "name": "Mounted Techniques",
         "hint": "Choose two mounted techniques at level 3, one additional technique at Fighter levels 7, 10, and 15, and the remaining two techniques at level 18 (Mastery).",
         "flags": {},
@@ -143,7 +161,7 @@
             }
           ],
           "restriction": {
-            "type": "feat",
+            "type": "class",
             "subtype": "",
             "level": "",
             "list": [],

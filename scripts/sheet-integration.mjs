@@ -19,9 +19,11 @@ import {
   resolveUuidSync,
   setMounted,
   setTechniqueAbilityPreference,
+  unwrapWorldActor,
 } from "./steed-manager.mjs";
 
 const registeredHooks = new WeakSet();
+const renderSequenceByRoot = new WeakMap();
 
 /**
  * Render a Handlebars template using Foundry v14's namespaced helper with safe fallback.
@@ -112,20 +114,7 @@ async function resolveDroppedActor(dragData) {
 
   if (!doc) return null;
 
-  // If a TokenDocument was dropped, resolve to its world base Actor when possible
-  if (doc.documentName === "Token") {
-    const baseActor =
-      (doc.actorId ? globalThis.game?.actors?.get?.(doc.actorId) : null) ??
-      doc.actor ??
-      null;
-    return baseActor;
-  }
-
-  if (doc.isToken && doc.baseActor) {
-    return doc.baseActor;
-  }
-
-  return doc;
+  return unwrapWorldActor(doc);
 }
 
 /**
@@ -227,6 +216,8 @@ export async function handleSteedDrop(riderActor, event) {
 
 /**
  * Attach DOM event listeners to the injected Tamed Steed panel element.
+ * Stops propagation on click/change so DocumentSheetV2's form submitOnChange and
+ * ApplicationV2's delegated action listeners never intercept widget controls.
  * @param {HTMLElement} panel
  * @param {any} actor
  * @param {{ editable?: boolean }} [options]
@@ -234,27 +225,36 @@ export async function handleSteedDrop(riderActor, event) {
 function activateWidgetListeners(panel, actor, { editable = true } = {}) {
   const isEditable = Boolean(editable && actor?.isOwner !== false);
 
-  for (const openBtn of panel.querySelectorAll('[data-action="open-steed"]')) {
+  for (const openBtn of panel.querySelectorAll(
+    '[data-ood-dk-action="open-steed"], [data-action="open-steed"]',
+  )) {
     openBtn.addEventListener("click", (event) => {
       event.preventDefault();
+      event.stopPropagation();
       const steed = getLinkedSteed(actor);
       steed?.sheet?.render?.({ force: true });
     });
   }
 
-  const assignBtn = panel.querySelector('[data-action="assign-steed"]');
+  const assignBtn = panel.querySelector(
+    '[data-ood-dk-action="assign-steed"], [data-action="assign-steed"]',
+  );
   if (assignBtn) {
     assignBtn.addEventListener("click", (event) => {
       event.preventDefault();
+      event.stopPropagation();
       if (!isEditable) return;
       SteedPickerApp.open(actor);
     });
   }
 
-  const clearBtn = panel.querySelector('[data-action="clear-steed"]');
+  const clearBtn = panel.querySelector(
+    '[data-ood-dk-action="clear-steed"], [data-action="clear-steed"]',
+  );
   if (clearBtn) {
     clearBtn.addEventListener("click", async (event) => {
       event.preventDefault();
+      event.stopPropagation();
       if (!isEditable) return;
       await clearSteed(actor);
     });
@@ -263,6 +263,7 @@ function activateWidgetListeners(panel, actor, { editable = true } = {}) {
   const mountedCheckbox = panel.querySelector("[data-ood-dk-mounted]");
   if (mountedCheckbox) {
     mountedCheckbox.addEventListener("change", async (event) => {
+      event.stopPropagation();
       if (!isEditable) return;
       const target = /** @type {HTMLInputElement} */ (event.currentTarget);
       await setMounted(actor, Boolean(target.checked));
@@ -272,6 +273,7 @@ function activateWidgetListeners(panel, actor, { editable = true } = {}) {
   const abilitySelect = panel.querySelector("[data-ood-dk-technique-ability]");
   if (abilitySelect) {
     abilitySelect.addEventListener("change", async (event) => {
+      event.stopPropagation();
       if (!isEditable) return;
       const target = /** @type {HTMLSelectElement} */ (event.currentTarget);
       await setTechniqueAbilityPreference(actor, /** @type {"auto" | "str" | "dex"} */ (target.value));
@@ -310,7 +312,7 @@ function activateWidgetListeners(panel, actor, { editable = true } = {}) {
 
 /**
  * Handler for `renderCharacterActorSheet` — injects the Tamed Steed panel into the Features tab.
- * Idempotent across repeated renders.
+ * Idempotent across repeated renders and guarded against out-of-order async resolutions.
  * @param {any} app
  * @param {HTMLElement | any} html
  */
@@ -320,6 +322,9 @@ export async function onRenderCharacterActorSheet(app, html) {
       ? html
       : html?.[0] ?? html;
   if (!root || typeof root.querySelector !== "function") return;
+
+  const renderSeq = (renderSequenceByRoot.get(root) ?? 0) + 1;
+  renderSequenceByRoot.set(root, renderSeq);
 
   const actor = app?.document ?? app?.actor;
 
@@ -338,6 +343,9 @@ export async function onRenderCharacterActorSheet(app, html) {
   const editable = app?.isEditable !== false;
   const context = prepareSteedWidgetContext(actor, { editable });
   const renderedHtml = await renderTemplateCompat(TEMPLATES.STEED_WIDGET, context);
+
+  // Abort if a newer render superseded this async render while awaiting renderTemplateCompat.
+  if (renderSequenceByRoot.get(root) !== renderSeq) return;
 
   // Re-check after async template render to guard against overlapping renders.
   for (const existing of featuresTab.querySelectorAll("[data-ood-dk-widget]")) {

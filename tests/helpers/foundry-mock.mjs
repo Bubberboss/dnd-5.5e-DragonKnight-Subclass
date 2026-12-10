@@ -18,7 +18,21 @@ export const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 export function deepClone(obj) {
   if (obj === null || typeof obj !== "object") return obj;
-  return structuredClone(obj);
+  if (obj instanceof Date) return new Date(obj.getTime());
+  if (obj instanceof Set) return new Set(Array.from(obj, (v) => deepClone(v)));
+  if (obj instanceof Map) {
+    return new Map(Array.from(obj.entries(), ([k, v]) => [deepClone(k), deepClone(v)]));
+  }
+  if (Array.isArray(obj)) return obj.map((v) => deepClone(v));
+  const proto = Object.getPrototypeOf(obj);
+  if (proto !== Object.prototype && proto !== null) {
+    return obj;
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    out[k] = typeof v === "function" ? v : deepClone(v);
+  }
+  return out;
 }
 
 export function getProperty(obj, keyPath) {
@@ -175,6 +189,8 @@ export class MockElement {
     this.value = attrs.value ?? "";
     this.checked = Boolean(attrs.checked ?? false);
     this.disabled = Boolean(attrs.disabled ?? false);
+    this.hidden = Boolean(attrs.hidden ?? false);
+    this.style = {};
     this.innerHTML = "";
     this.textContent = "";
 
@@ -183,7 +199,7 @@ export class MockElement {
         for (const cls of String(v).split(/\s+/).filter(Boolean)) {
           this.classList.add(cls);
         }
-      } else if (k === "value" || k === "checked" || k === "disabled") {
+      } else if (k === "value" || k === "checked" || k === "disabled" || k === "hidden") {
         // already assigned
       } else {
         this.setAttribute(k, String(v));
@@ -235,6 +251,31 @@ export class MockElement {
     for (const n of nodes) this.appendChild(n);
   }
 
+  insertBefore(newNode, refNode) {
+    if (!refNode) return this.appendChild(newNode);
+    if (newNode.parentElement) {
+      newNode.parentElement.removeChild(newNode);
+    }
+    const idx = this.children.indexOf(refNode);
+    if (idx === -1) return this.appendChild(newNode);
+    newNode.parentElement = this;
+    this.children.splice(idx, 0, newNode);
+    return newNode;
+  }
+
+  after(node) {
+    if (!this.parentElement) return;
+    const parent = this.parentElement;
+    if (node.parentElement) {
+      node.parentElement.removeChild(node);
+    }
+    const idx = parent.children.indexOf(this);
+    if (idx !== -1) {
+      node.parentElement = parent;
+      parent.children.splice(idx + 1, 0, node);
+    }
+  }
+
   removeChild(child) {
     const idx = this.children.indexOf(child);
     if (idx !== -1) {
@@ -266,16 +307,21 @@ export class MockElement {
 
   dispatchEvent(event) {
     event.target ??= this;
-    event.currentTarget = this;
     event.preventDefault ??= () => {
       event.defaultPrevented = true;
     };
     event.stopPropagation ??= () => {
       event.propagationStopped = true;
     };
-    const handlers = this.listeners.get(event.type) ?? [];
-    for (const fn of handlers) {
-      fn.call(this, event);
+    let node = this;
+    while (node) {
+      event.currentTarget = node;
+      const handlers = node.listeners.get(event.type) ?? [];
+      for (const fn of handlers) {
+        fn.call(node, event);
+      }
+      if (event.propagationStopped || event.bubbles === false) break;
+      node = node.parentElement;
     }
     return !event.defaultPrevented;
   }
@@ -426,12 +472,21 @@ export class MockItem {
 
     // Normalize activities into a Map/Collection-like structure supporting .values() and Object iteration
     const rawActivities = this.system.activities ?? {};
+    const activityEntries =
+      rawActivities instanceof Map
+        ? Array.from(rawActivities.entries())
+        : Object.entries(rawActivities);
     this._activitiesMap = new MockCollection();
-    for (const [actId, actData] of Object.entries(rawActivities)) {
+    for (const [actId, actData] of activityEntries) {
+      const plainAct = {};
+      for (const [k, v] of Object.entries(actData)) {
+        if (k === "item" || k === "actor" || k === "useCalls" || typeof v === "function") continue;
+        plainAct[k] = deepClone(v);
+      }
       const activity = {
-        ...deepClone(actData),
-        id: actData._id ?? actId,
-        _id: actData._id ?? actId,
+        ...plainAct,
+        id: plainAct._id ?? actId,
+        _id: plainAct._id ?? actId,
         item: this,
         actor: parent,
         useCalls: [],
@@ -477,16 +532,55 @@ export class MockItem {
     return this;
   }
 
+  /**
+   * Clone this MockItem similarly to `Item#clone({}, { keepId: true })` in dnd5e `ActivityMixin#use`.
+   * @param {Record<string, any>} [changes]
+   * @param {{ keepId?: boolean }} [options]
+   * @returns {MockItem}
+   */
+  clone(changes = {}, { keepId = false } = {}) {
+    const rawSystem = {};
+    for (const [k, v] of Object.entries(this.system)) {
+      if (k === "activities") continue;
+      rawSystem[k] = deepClone(v);
+    }
+    rawSystem.activities = {};
+    for (const [actId, act] of this._activitiesMap.entries()) {
+      const copy = {};
+      for (const [k, v] of Object.entries(act)) {
+        if (k === "item" || k === "actor" || k === "useCalls" || typeof v === "function") continue;
+        copy[k] = deepClone(v);
+      }
+      rawSystem.activities[actId] = copy;
+    }
+
+    const clonedData = {
+      _id: keepId ? this.id : undefined,
+      name: this.name,
+      type: this.type,
+      img: this.img,
+      flags: deepClone(this.flags),
+      system: rawSystem,
+    };
+    for (const [k, v] of Object.entries(changes)) {
+      setProperty(clonedData, k, deepClone(v));
+    }
+    return new MockItem(clonedData, this.parent);
+  }
+
   async update(changes = {}) {
     assertCanMutate(this, "update");
     for (const [k, v] of Object.entries(changes)) {
       setProperty(this, k, deepClone(v));
     }
-    // Recompute uses.value convenience getter if uses exists
+    // Recompute uses.value convenience getter when uses.max is numeric (leave formula strings dynamic)
     if (this.system?.uses && this.system.uses.max != null) {
-      const maxNum = Number(this.system.uses.max);
-      if (Number.isFinite(maxNum)) {
-        this.system.uses.value = Math.max(0, maxNum - (this.system.uses.spent ?? 0));
+      const rawMax = this.system.uses.max;
+      const isNumericString = typeof rawMax === "string" && rawMax.trim() !== "" && Number.isFinite(Number(rawMax));
+      if (typeof rawMax === "number" && Number.isFinite(rawMax)) {
+        this.system.uses.value = Math.max(0, rawMax - (this.system.uses.spent ?? 0));
+      } else if (isNumericString) {
+        this.system.uses.value = Math.max(0, Number(rawMax) - (this.system.uses.spent ?? 0));
       }
     }
     return this;
@@ -507,6 +601,9 @@ export class MockActor {
     this.type = data.type ?? "character";
     this.img = data.img ?? "icons/svg/mystery-man.svg";
     this.isOwner = data.isOwner ?? true;
+    this.pack = data.pack ?? null;
+    this.inCompendium = Boolean(data.inCompendium ?? data.pack);
+    this._customUuid = data.uuid ?? null;
     this.flags = deepClone(data.flags ?? {});
     this.prototypeToken = deepClone(
       data.prototypeToken ?? { actorLink: this.type === "character" }
@@ -549,7 +646,39 @@ export class MockActor {
   }
 
   get uuid() {
+    if (this._customUuid) return this._customUuid;
+    if (this.pack) return `Compendium.${this.pack}.Actor.${this.id}`;
     return `Actor.${this.id}`;
+  }
+
+  /**
+   * Mimics dnd5e 6.1.2 `IdentifiedItemsMap` supporting both `"identifier"` and `"type:identifier"`.
+   */
+  get identifiedItems() {
+    const items = this.items;
+    const makeSet = (list) => {
+      const s = new Set(list);
+      s.first = () => list[0] ?? undefined;
+      return s;
+    };
+    return {
+      get(key) {
+        if (!key || typeof key !== "string") return undefined;
+        const colonIdx = key.indexOf(":");
+        if (colonIdx !== -1) {
+          const typeFilter = key.slice(0, colonIdx);
+          const idFilter = key.slice(colonIdx + 1);
+          const matched = items.filter(
+            (i) => i.type === typeFilter && (i.system?.identifier ?? i.identifier) === idFilter,
+          );
+          return matched.length > 0 ? makeSet(matched) : undefined;
+        }
+        const matched = items.filter(
+          (i) => (i.system?.identifier ?? i.identifier) === key,
+        );
+        return matched.length > 0 ? makeSet(matched) : undefined;
+      },
+    };
   }
 
   _buildClassesMap() {
@@ -627,6 +756,9 @@ export class MockActor {
         created.push(item);
       }
     }
+    if (type === "Item") {
+      this.classes = this._buildClassesMap();
+    }
     return created;
   }
 
@@ -643,6 +775,9 @@ export class MockActor {
         updated.push(doc);
       }
     }
+    if (type === "Item") {
+      this.classes = this._buildClassesMap();
+    }
     return updated;
   }
 
@@ -656,6 +791,9 @@ export class MockActor {
         col.delete(id);
         deleted.push(doc);
       }
+    }
+    if (type === "Item") {
+      this.classes = this._buildClassesMap();
     }
     return deleted;
   }
@@ -750,7 +888,10 @@ export class MockApplicationV2 {
       options,
       { inplace: false }
     );
+    this.id = this.options.id ?? "";
     this.rendered = false;
+    this.renderCalls = 0;
+    this.superOnRenderCalls = 0;
     this.element = new MockElement("div");
   }
 
@@ -758,18 +899,27 @@ export class MockApplicationV2 {
     return {};
   }
 
-  _onRender(_context, _options) {}
+  async _onRender(_context, _options) {
+    this.superOnRenderCalls++;
+  }
 
   async render(options = {}) {
+    this.renderCalls++;
     const context = await this._prepareContext(options);
     this.lastContext = context;
     this.rendered = true;
-    this._onRender(context, options);
+    if (this.id) {
+      globalThis.foundry?.applications?.instances?.set?.(this.id, this);
+    }
+    await this._onRender(context, options);
     return this;
   }
 
   async close() {
     this.rendered = false;
+    if (this.id) {
+      globalThis.foundry?.applications?.instances?.delete?.(this.id);
+    }
     return this;
   }
 }
@@ -793,17 +943,36 @@ export function createFoundryEnvironment({
     : {};
 
   const actors = new MockCollection();
+  const compendiumActors = new Map();
+  const tokenActors = new Map();
   const messages = [];
   const notifications = { info: [], warn: [], error: [] };
   const hookListeners = new Map();
   const dialogWaitQueue = [];
   const renderedTemplates = [];
+  const appInstances = new Map();
 
   // Fresh Actor subclass per test environment so prototype wrappers can be tested cleanly
   class EnvActor extends MockActor {}
 
-  const uuidLookup = (uuid) => {
+  const uuidLookupSync = (uuid) => {
     if (!uuid || typeof uuid !== "string") return null;
+    if (uuid.startsWith("Compendium.")) {
+      // Mimic Foundry v14: fromUuidSync returns a bare Compendium index entry stub
+      const fullDoc = compendiumActors.get(uuid);
+      if (!fullDoc) return null;
+      return {
+        _id: fullDoc.id,
+        uuid: fullDoc.uuid,
+        name: fullDoc.name,
+        type: fullDoc.type,
+        img: fullDoc.img,
+        pack: fullDoc.pack,
+      };
+    }
+    if (tokenActors.has(uuid)) {
+      return tokenActors.get(uuid);
+    }
     if (uuid.startsWith("Actor.")) {
       const rest = uuid.slice("Actor.".length);
       const parts = rest.split(".");
@@ -820,6 +989,14 @@ export function createFoundryEnvironment({
       return messages.find((m) => m.id === id) ?? null;
     }
     return null;
+  };
+
+  const uuidLookupAsync = async (uuid) => {
+    if (!uuid || typeof uuid !== "string") return null;
+    if (uuid.startsWith("Compendium.")) {
+      return compendiumActors.get(uuid) ?? null;
+    }
+    return uuidLookupSync(uuid);
   };
 
   const Hooks = {
@@ -971,10 +1148,11 @@ export function createFoundryEnvironment({
       setProperty,
       mergeObject,
       expandObject,
-      fromUuidSync: uuidLookup,
-      fromUuid: async (uuid) => uuidLookup(uuid),
+      fromUuidSync: uuidLookupSync,
+      fromUuid: uuidLookupAsync,
     },
     applications: {
+      instances: appInstances,
       api: {
         ApplicationV2: MockApplicationV2,
         HandlebarsApplicationMixin: MockHandlebarsApplicationMixin,
@@ -1060,8 +1238,8 @@ export function createFoundryEnvironment({
   globalThis.ui = ui;
   globalThis.CONFIG = CONFIG;
   globalThis.ChatMessage = ChatMessage;
-  globalThis.fromUuidSync = uuidLookup;
-  globalThis.fromUuid = async (uuid) => uuidLookup(uuid);
+  globalThis.fromUuidSync = uuidLookupSync;
+  globalThis.fromUuid = uuidLookupAsync;
   globalThis.libWrapper = libWrapperActive ? libWrapper : undefined;
   globalThis.HTMLElement = MockElement;
   globalThis.document = documentMock;
@@ -1075,6 +1253,9 @@ export function createFoundryEnvironment({
     ChatMessage,
     EnvActor,
     actors,
+    compendiumActors,
+    tokenActors,
+    appInstances,
     messages,
     notifications,
     DialogV2,
@@ -1085,6 +1266,31 @@ export function createFoundryEnvironment({
         actorData instanceof EnvActor ? actorData : new EnvActor(actorData);
       actors.set(actor.id, actor);
       return actor;
+    },
+    addCompendiumActor(packId, actorData) {
+      const actor = new EnvActor({
+        ...actorData,
+        pack: packId,
+        inCompendium: true,
+      });
+      compendiumActors.set(actor.uuid, actor);
+      return actor;
+    },
+    addTokenActor(baseActor, { sceneId = "scene00000000001", tokenId = "token00000000001", isOwner } = {}) {
+      const tokenUuid = `Scene.${sceneId}.Token.${tokenId}.Actor.${baseActor.id}`;
+      const synth = new EnvActor({
+        _id: baseActor.id,
+        name: baseActor.name,
+        type: baseActor.type,
+        isOwner: isOwner ?? baseActor.isOwner,
+        uuid: tokenUuid,
+        prototypeToken: deepClone(baseActor.prototypeToken),
+        system: deepClone(baseActor.system),
+      });
+      synth.isToken = true;
+      synth.baseActor = baseActor;
+      tokenActors.set(tokenUuid, synth);
+      return synth;
     },
     cleanup() {
       delete globalThis.foundry;
@@ -1114,6 +1320,7 @@ export function makeDragonKnightActor({
   dex = 14,
   prof = null,
   isOwner = true,
+  mountedTechniquesMax = null,
   mountedTechniquesSpent = 0,
   secondWindSpent = 0,
   secondWindMax = 2,
@@ -1123,7 +1330,8 @@ export function makeDragonKnightActor({
   const computedProf = prof ?? Math.ceil(1 + level / 4);
   const strMod = Math.floor((str - 10) / 2);
   const dexMod = Math.floor((dex - 10) / 2);
-  const maxTech = Math.max(strMod, dexMod);
+  const computedMaxTech = Math.max(0, Math.max(strMod, dexMod));
+  const resolvedMaxTech = mountedTechniquesMax ?? computedMaxTech;
 
   return {
     _id: id,
@@ -1144,7 +1352,7 @@ export function makeDragonKnightActor({
       attributes: {
         prof: computedProf,
         hp: { value: 30, max: 30, temp: 0 },
-        init: { bonus: "" },
+        init: { roll: { bonus: "" } },
       },
     },
     items: [
@@ -1167,9 +1375,12 @@ export function makeDragonKnightActor({
         system: {
           identifier: "mounted-techniques",
           uses: {
-            max: maxTech,
+            max: resolvedMaxTech,
             spent: mountedTechniquesSpent,
-            value: Math.max(0, maxTech - mountedTechniquesSpent),
+            value:
+              typeof resolvedMaxTech === "number"
+                ? Math.max(0, resolvedMaxTech - mountedTechniquesSpent)
+                : undefined,
             recovery: [{ period: "lr", type: "recoverAll" }],
           },
           activities: {

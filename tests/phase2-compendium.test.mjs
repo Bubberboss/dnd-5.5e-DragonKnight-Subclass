@@ -193,17 +193,39 @@ test("Phase 2: Dragon Knight subclass advancements schedule and all UUIDs resolv
   assert.deepEqual(grantsByLevel.get(15), [ITEM_IDENTIFIERS.KNIGHT_OF_THE_SADDLE]);
   assert.deepEqual(grantsByLevel.get(18), [ITEM_IDENTIFIERS.MASTERY]);
 
-  // Trait advancement: Animal Handling proficiency + expertise at level 3
-  const traitAdv = advancements.find((a) => a.type === "Trait");
-  assert.ok(traitAdv, "Subclass must include a Trait advancement for Animal Handling");
-  assert.equal(traitAdv.level, 3);
-  assert.equal(traitAdv.configuration.mode, "forcedExpertise");
-  assert.equal(traitAdv.configuration.allowReplacements, true);
-  assert.ok(traitAdv.configuration.grants.includes("skills:ani"));
+  // C2: Trait advancements — Master of the Reins split into default (with replacement) + forcedExpertise
+  const traitAdvs = advancements.filter((a) => a.type === "Trait");
+  assert.equal(
+    traitAdvs.length,
+    2,
+    "Master of the Reins must split into two Level 3 Trait advancements (default + forcedExpertise)"
+  );
+  const profTrait = traitAdvs.find((a) => a.configuration.mode === "default");
+  const expTrait = traitAdvs.find((a) => a.configuration.mode === "forcedExpertise");
+  assert.ok(profTrait, "Must include a default Trait advancement for Animal Handling proficiency/replacement");
+  assert.equal(profTrait.level, 3);
+  assert.equal(profTrait.configuration.allowReplacements, true);
+  assert.ok(profTrait.configuration.grants.includes("skills:ani"));
 
-  // ItemChoice advancement: all 7 Mounted Techniques with 3:2, 7:1, 10:1, 15:1, 18:2
+  assert.ok(expTrait, "Must include a forcedExpertise Trait advancement for Animal Handling expertise");
+  assert.equal(expTrait.level, 3);
+  assert.equal(expTrait.configuration.allowReplacements, false);
+  assert.ok(expTrait.configuration.grants.includes("skills:ani"));
+
+  // C1: ItemChoice advancement — restriction.type === "class" (matches system.type.value) and no top-level level
   const choiceAdv = advancements.find((a) => a.type === "ItemChoice");
   assert.ok(choiceAdv, "Subclass must include an ItemChoice advancement for Mounted Techniques");
+  assert.equal(choiceAdv.configuration.type, "feat");
+  assert.equal(
+    choiceAdv.configuration.restriction?.type,
+    "class",
+    "ItemChoice restriction.type must be 'class' to accept Mounted Techniques (system.type.value: 'class')"
+  );
+  assert.equal(
+    "level" in choiceAdv,
+    false,
+    "Multi-level ItemChoice advancement must omit top-level 'level'"
+  );
   const poolIdentifiers = choiceAdv.configuration.pool
     .map((entry) => resolvePackUuid(entry.uuid).system.identifier)
     .sort();
@@ -262,10 +284,10 @@ test("Phase 2: core features and all 7 Mounted Techniques match exact rules & ac
   assert.ok(actRestoreSW, "Subdue and Tame needs restore-steed-second-wind activity");
   assert.deepEqual(actRestoreSW.consumption.targets, []);
 
-  // Mounted Techniques resource pool
+  // Mounted Techniques resource pool (C7: clamped at 0 via max(0, @dragonKnight.techniqueMod))
   const pool = byIdentifier.get(ITEM_IDENTIFIERS.MOUNTED_TECHNIQUES);
   assert.ok(pool);
-  assert.equal(pool.system.uses.max, "@dragonKnight.techniqueMod");
+  assert.equal(pool.system.uses.max, "max(0, @dragonKnight.techniqueMod)");
   assert.equal(pool.system.uses.recovery?.[0]?.period, "lr");
   const actRegainSW = Object.values(pool.system.activities).find(
     (a) => a.flags?.[MODULE_ID]?.activityRole === ACTIVITY_ROLES.REGAIN_TECHNIQUE_SECOND_WIND
@@ -319,8 +341,11 @@ test("Phase 2: core features and all 7 Mounted Techniques match exact rules & ac
   const feigned = byIdentifier.get(ITEM_IDENTIFIERS.FEIGNED_SHOT);
   assert.equal(Object.values(feigned.system.activities)[0].activation.type, "bonus");
 
+  // C3: Braced Charge uses valid core icon path (not missing lance-jousting-brown.webp)
   const braced = byIdentifier.get(ITEM_IDENTIFIERS.BRACED_CHARGE);
   const bracedAct = Object.values(braced.system.activities)[0];
+  assert.equal(braced.img, "icons/weapons/polearms/spear-simple-engraved.webp");
+  assert.equal(bracedAct.img, "icons/weapons/polearms/spear-simple-engraved.webp");
   assert.equal(bracedAct.type, "damage");
   assert.equal(bracedAct.damage.parts[0].custom.formula, "@classes.fighter.levels");
 
@@ -335,34 +360,65 @@ test("Phase 2: core features and all 7 Mounted Techniques match exact rules & ac
   assert.deepEqual(trampleAct.save.ability, ["dex"]);
   assert.equal(trampleAct.save.dc.calculation, "");
   assert.equal(trampleAct.save.dc.formula, "8 + @steed.abilities.str.mod + @prof");
+  assert.equal(trampleAct.effects[0]?.onSave, false, "Save activity effect retains valid onSave property");
   const trampleProneId = trampleAct.effects[0]?._id;
   assert.ok(
     trample.effects.some((e) => e._id === trampleProneId && e.statuses.includes("prone")),
     "Trample must link to an embedded Prone ActiveEffect"
   );
 
+  // C7: Sweeping Charge clamps techniqueMod at 0
   const sweeping = byIdentifier.get(ITEM_IDENTIFIERS.SWEEPING_CHARGE);
   const sweepingAct = Object.values(sweeping.system.activities)[0];
   assert.equal(sweepingAct.type, "damage");
-  assert.equal(sweepingAct.damage.parts[0].custom.formula, "@dragonKnight.techniqueMod");
+  assert.equal(sweepingAct.damage.parts[0].custom.formula, "max(0, @dragonKnight.techniqueMod)");
 
+  // C6 & C9: Swaying Seat uses native "dodging" status + icon and omits invalid onSave on utility activity
   const swaying = byIdentifier.get(ITEM_IDENTIFIERS.SWAYING_SEAT);
   const swayingAct = Object.values(swaying.system.activities)[0];
   assert.equal(swayingAct.type, "utility");
-  assert.ok(
-    swaying.effects.some((e) => e._id === swayingAct.effects[0]?._id),
-    "Swaying Seat must link to an embedded Dodge ActiveEffect"
-  );
+  assert.equal("onSave" in swayingAct.effects[0], false, "Utility activity effect must not have onSave");
+  const swayingEff = swaying.effects.find((e) => e._id === swayingAct.effects[0]?._id);
+  assert.ok(swayingEff, "Swaying Seat must link to an embedded Dodge ActiveEffect");
+  assert.deepEqual(swayingEff.statuses, ["dodging"]);
+  assert.equal(swayingEff.img, "systems/dnd5e/icons/svg/statuses/dodging.svg");
 
+  // C9: Parting Wind omits invalid onSave on utility activity
   const parting = byIdentifier.get(ITEM_IDENTIFIERS.PARTING_WIND);
   const partingAct = Object.values(parting.system.activities)[0];
   assert.equal(partingAct.type, "utility");
+  assert.equal("onSave" in partingAct.effects[0], false, "Utility activity effect must not have onSave");
   assert.ok(
     parting.effects.some(
       (e) => e._id === partingAct.effects[0]?._id && e.statuses.includes("prone")
     ),
     "Parting Wind must link to an embedded Prone ActiveEffect"
   );
+});
+
+test("Phase 2 regression (C8): all 16 compendium documents (and embedded items) leave system.source.custom empty so book + page display", () => {
+  const { items, actors } = loadAllSources();
+  for (const { file, doc } of [...items, ...actors]) {
+    assert.equal(
+      doc.system?.source?.custom,
+      "",
+      `system.source.custom must be empty string in ${file} so dnd5e displays book + page`
+    );
+    assert.equal(doc.system?.source?.book, "Odyssey of the Dragonlords", `Missing source.book in ${file}`);
+    assert.ok(
+      doc.system?.source?.page === "250" || doc.system?.source?.page === "251",
+      `Expected page 250 or 251 in ${file}`
+    );
+  }
+  for (const { file, doc } of actors) {
+    for (const emb of doc.items ?? []) {
+      assert.equal(
+        emb.system?.source?.custom,
+        "",
+        `Embedded item "${emb.name}" in ${file} must have empty system.source.custom`
+      );
+    }
+  }
 });
 
 test("Phase 2: Young Zephyr Drake NPC Actor statblock matches image.png verbatim", () => {
@@ -434,10 +490,17 @@ test("Phase 2: compiled LevelDB packs exist, are non-empty, and round-trip clean
 
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ood-dk-unpack-"));
   try {
+    // Copy LevelDB packs into tmpRoot first: extractPack opens LevelDB read-write and rotates
+    // MANIFEST/log files, so running on copies keeps git-tracked packs/ 100% read-only.
+    const tmpItemsPack = path.join(tmpRoot, "pack-items");
+    const tmpActorsPack = path.join(tmpRoot, "pack-actors");
+    fs.cpSync(itemsPackDir, tmpItemsPack, { recursive: true });
+    fs.cpSync(actorsPackDir, tmpActorsPack, { recursive: true });
+
     const outItems = path.join(tmpRoot, "items");
     const outActors = path.join(tmpRoot, "actors");
-    await extractPack(itemsPackDir, outItems, { log: false });
-    await extractPack(actorsPackDir, outActors, { log: false });
+    await extractPack(tmpItemsPack, outItems, { log: false });
+    await extractPack(tmpActorsPack, outActors, { log: false });
 
     const unpackedItems = fs
       .readdirSync(outItems)
@@ -451,12 +514,30 @@ test("Phase 2: compiled LevelDB packs exist, are non-empty, and round-trip clean
     assert.equal(unpackedItems.length, 15, "Unpacked items pack must contain all 15 Items");
     assert.equal(unpackedActors.length, 1, "Unpacked actors pack must contain Young Zephyr Drake");
 
+    const unpackedSubclass = unpackedItems.find((d) => d.type === "subclass");
+    const unpackedChoice = Object.values(unpackedSubclass.system.advancement).find(
+      (a) => a.type === "ItemChoice"
+    );
+    assert.equal(unpackedChoice.configuration.restriction.type, "class", "Compiled pack must preserve C1 fix");
+    assert.equal(
+      Object.values(unpackedSubclass.system.advancement).filter((a) => a.type === "Trait").length,
+      2,
+      "Compiled pack must preserve C2 split Trait advancements"
+    );
+
+    const unpackedBraced = unpackedItems.find((d) => d.system?.identifier === "braced-charge");
+    assert.equal(unpackedBraced.img, "icons/weapons/polearms/spear-simple-engraved.webp");
+
+    const unpackedSwaying = unpackedItems.find((d) => d.system?.identifier === "swaying-seat");
+    assert.deepEqual(unpackedSwaying.effects[0].statuses, ["dodging"]);
+
     const unpackedTrample = unpackedItems.find((d) => d.system?.identifier === "trample");
     assert.ok(unpackedTrample, "Unpacked pack must include Trample");
     assert.equal(unpackedTrample.effects.length, 1, "Unpacked Trample must preserve Prone ActiveEffect");
 
     const unpackedDrake = unpackedActors[0];
     assert.equal(unpackedDrake.name, "Young Zephyr Drake");
+    assert.equal(unpackedDrake.system.source.custom, "");
     assert.equal(unpackedDrake.items.length, 1, "Unpacked Drake must preserve Rend weapon");
     assert.equal(unpackedDrake.items[0].name, "Rend");
   } finally {

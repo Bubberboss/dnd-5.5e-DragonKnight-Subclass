@@ -7,11 +7,24 @@
   --ood-dk-accent: var(--dnd5e-color-gold, #9f8475);
   --ood-dk-accent-strong: #b88a44;
   --ood-dk-border: var(--dnd5e-border-groove, 1px solid rgba(159, 132, 117, 0.45));
-  --ood-dk-surface: var(--dnd5e-color-card, rgba(0, 0, 0, 0.04));
+  --ood-dk-surface: var(--dnd5e-background-card, rgba(0, 0, 0, 0.04));
   --ood-dk-surface-hover: rgba(184, 138, 68, 0.12);
   --ood-dk-danger: #9c2b23;
   --ood-dk-success: #2a7a3e;
   --ood-dk-warn: #b56c00;
+}
+
+.theme-dark .ood-dk-steed-panel,
+.dnd5e-theme-dark .ood-dk-steed-panel,
+.theme-dark .ood-dk-steed-picker,
+.dnd5e-theme-dark .ood-dk-steed-picker,
+.theme-dark .ood-dk-chat-card,
+.dnd5e-theme-dark .ood-dk-chat-card {
+  --ood-dk-surface: var(--dnd5e-background-card, rgba(255, 255, 255, 0.06));
+  --ood-dk-surface-hover: rgba(184, 138, 68, 0.22);
+  --ood-dk-danger: #f28b82;
+  --ood-dk-success: #6dd58c;
+  --ood-dk-warn: #f6b756;
 }
 
 /* --------------------------------------------------------------------------
@@ -33,8 +46,6 @@
 
 .theme-dark .ood-dk-steed-panel,
 .dnd5e-theme-dark .ood-dk-steed-panel {
-  --ood-dk-surface: rgba(255, 255, 255, 0.04);
-  --ood-dk-surface-hover: rgba(184, 138, 68, 0.18);
   border-color: rgba(184, 138, 68, 0.4);
 }
 
@@ -54,12 +65,19 @@
   justify-content: center;
   gap: 0.4rem;
   border-radius: 5px;
-  background: rgba(184, 138, 68, 0.18);
-  backdrop-filter: blur(1px);
+  background: rgba(248, 244, 241, 0.88);
+  color: #2b1f14;
+  backdrop-filter: blur(2px);
   font-weight: 700;
   font-size: 0.875rem;
   letter-spacing: 0.02em;
   pointer-events: none;
+}
+
+.theme-dark .ood-dk-drop-overlay,
+.dnd5e-theme-dark .ood-dk-drop-overlay {
+  background: rgba(30, 32, 40, 0.88);
+  color: #f6e7cb;
 }
 
 .ood-dk-steed-panel.is-drag-over .ood-dk-drop-overlay {

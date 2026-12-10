@@ -199,3 +199,67 @@ test("Phase 1: constants.mjs rules tables match Odyssey of the Dragonlords refer
     ["Giant Lizard", "Giant Seahorse", "Warhorse"]
   );
 });
+
+test("Phase 1 regression (C4/RT-4): steed-widget.hbs omits form name attributes and uses data-ood-dk-action", () => {
+  const widgetPath = path.join(REPO_ROOT, "templates", "steed-widget.hbs");
+  const hbs = fs.readFileSync(widgetPath, "utf8");
+
+  assert.equal(
+    /name\s*=\s*["']oodDkMounted["']/.test(hbs),
+    false,
+    "Injected mounted checkbox must not carry a name= attribute inside ActorSheetV2 <form>"
+  );
+  assert.equal(
+    /name\s*=\s*["']oodDkTechniqueAbility["']/.test(hbs),
+    false,
+    "Injected techniqueAbility select must not carry a name= attribute inside ActorSheetV2 <form>"
+  );
+  assert.equal(
+    /\bdata-action\s*=/.test(hbs),
+    false,
+    "Widget buttons must not use data-action= (collides with ApplicationV2 action delegation)"
+  );
+  assert.ok(hbs.includes('data-ood-dk-action="assign-steed"'));
+  assert.ok(hbs.includes('data-ood-dk-action="clear-steed"'));
+  assert.ok(hbs.includes('data-ood-dk-action="open-steed"'));
+});
+
+test("Phase 1 regression (C5): dragon-knight.css uses theme-aware --dnd5e-background-card and dark-mode contrast overrides", () => {
+  const cssPath = path.join(REPO_ROOT, "styles", "dragon-knight.css");
+  const css = fs.readFileSync(cssPath, "utf8");
+
+  assert.equal(
+    css.includes("--dnd5e-color-card"),
+    false,
+    "Must not use static light-only --dnd5e-color-card token"
+  );
+  assert.ok(
+    css.includes("--dnd5e-background-card"),
+    "Must use theme-aware --dnd5e-background-card token for --ood-dk-surface"
+  );
+  assert.ok(
+    css.includes(".theme-dark .ood-dk-steed-picker") ||
+      css.includes(".dnd5e-theme-dark .ood-dk-steed-picker"),
+    "Dark mode overrides must cover .ood-dk-steed-picker"
+  );
+  assert.ok(
+    css.includes(".theme-dark .ood-dk-chat-card") ||
+      css.includes(".dnd5e-theme-dark .ood-dk-chat-card"),
+    "Dark mode overrides must cover .ood-dk-chat-card"
+  );
+  assert.ok(
+    css.includes("--ood-dk-danger:") &&
+      css.includes("--ood-dk-success:") &&
+      css.includes("--ood-dk-warn:"),
+    "Dark mode must define high-contrast danger/success/warn variables"
+  );
+});
+
+test("Phase 1 regression (RT-3): lang/en.json defines OOD_DK.Notifications.CompendiumActorNotAllowed", () => {
+  const enPath = path.join(REPO_ROOT, "lang", "en.json");
+  const enData = JSON.parse(fs.readFileSync(enPath, "utf8"));
+  const msg = getProperty(enData, "OOD_DK.Notifications.CompendiumActorNotAllowed");
+  assert.equal(typeof msg, "string");
+  assert.ok(msg.includes("{name}"), "CompendiumActorNotAllowed must include {name} placeholder");
+});
+

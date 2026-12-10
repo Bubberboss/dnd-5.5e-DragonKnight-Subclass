@@ -3,7 +3,7 @@
   "_key": "!items!ooddkTechBrcChg2",
   "name": "Braced Charge",
   "type": "feat",
-  "img": "icons/weapons/polearms/lance-jousting-brown.webp",
+  "img": "icons/weapons/polearms/spear-simple-engraved.webp",
   "system": {
     "description": {
       "value": "<p><em>Mounted Technique</em></p><p>When you order your mount to take the Dash action and hit a creature for the first time during that movement (minimum 10 feet) with a melee weapon that has the Reach property, the target takes extra damage equal to your Fighter level.</p><p><em>You can gain the benefits of only one mounted technique each turn. Your mounted techniques can only be used with a controlled mount.</em></p>",
@@ -13,7 +13,7 @@
     "source": {
       "rules": "2024",
       "revision": 1,
-      "custom": "Odyssey of the Dragonlords",
+      "custom": "",
       "book": "Odyssey of the Dragonlords",
       "page": "251",
       "license": ""
@@ -39,7 +39,7 @@
         "_id": "ooddkActvBrcCh01",
         "type": "damage",
         "name": "Braced Charge",
-        "img": "icons/weapons/polearms/lance-jousting-brown.webp",
+        "img": "icons/weapons/polearms/spear-simple-engraved.webp",
         "sort": 0,
         "activation": {
           "type": "special",

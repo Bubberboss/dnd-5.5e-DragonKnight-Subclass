@@ -14,7 +14,6 @@
       <label class="ood-dk-mounted-toggle" data-tooltip="{{localize 'OOD_DK.Widget.MountedTooltip'}}">
         <input
           type="checkbox"
-          name="oodDkMounted"
           data-ood-dk-mounted
           {{#if isMounted}}checked{{/if}}
           {{#unless editable}}disabled{{/unless}}
@@ -25,7 +24,6 @@
       <label class="ood-dk-ability-control" data-tooltip="{{localize 'OOD_DK.Widget.TechniqueAbilityTooltip'}}">
         <span>{{localize "OOD_DK.Widget.TechniqueAbility"}}</span>
         <select
-          name="oodDkTechniqueAbility"
           data-ood-dk-technique-ability
           {{#unless editable}}disabled{{/unless}}
         >
@@ -39,7 +37,7 @@
         <button
           type="button"
           class="ood-dk-btn ood-dk-btn-primary"
-          data-action="assign-steed"
+          data-ood-dk-action="assign-steed"
           {{#unless editable}}disabled{{/unless}}
         >
           <i class="fa-solid fa-horse"></i>
@@ -50,7 +48,7 @@
           <button
             type="button"
             class="ood-dk-btn ood-dk-btn-danger"
-            data-action="clear-steed"
+            data-ood-dk-action="clear-steed"
             {{#unless editable}}disabled{{/unless}}
           >
             <i class="fa-solid fa-xmark"></i>
@@ -66,7 +64,7 @@
       <button
         type="button"
         class="ood-dk-steed-portrait-btn"
-        data-action="open-steed"
+        data-ood-dk-action="open-steed"
         data-tooltip="{{steed.openSheetTooltip}}"
       >
         <img class="ood-dk-steed-portrait" src="{{steed.img}}" alt="{{steed.name}}">
@@ -77,7 +75,7 @@
           <button
             type="button"
             class="ood-dk-steed-name"
-            data-action="open-steed"
+            data-ood-dk-action="open-steed"
             data-tooltip="{{steed.openSheetTooltip}}"
           >{{steed.name}}</button>
 
