@@ -193,21 +193,24 @@ test("Phase 2: Dragon Knight subclass advancements schedule and all UUIDs resolv
   assert.deepEqual(grantsByLevel.get(15), [ITEM_IDENTIFIERS.KNIGHT_OF_THE_SADDLE]);
   assert.deepEqual(grantsByLevel.get(18), [ITEM_IDENTIFIERS.MASTERY]);
 
-  // C2: Trait advancements — Master of the Reins split into default (with replacement) + forcedExpertise
+  // C2 + reversal fix: Trait advancements — Master of the Reins split into default (with replacement) + expertise
   const traitAdvs = advancements.filter((a) => a.type === "Trait");
   assert.equal(
     traitAdvs.length,
     2,
-    "Master of the Reins must split into two Level 3 Trait advancements (default + forcedExpertise)"
+    "Master of the Reins must split into two Level 3 Trait advancements (default + expertise)"
   );
   const profTrait = traitAdvs.find((a) => a.configuration.mode === "default");
-  const expTrait = traitAdvs.find((a) => a.configuration.mode === "forcedExpertise");
+  const expTrait = traitAdvs.find((a) => a.configuration.mode === "expertise");
   assert.ok(profTrait, "Must include a default Trait advancement for Animal Handling proficiency/replacement");
   assert.equal(profTrait.level, 3);
   assert.equal(profTrait.configuration.allowReplacements, true);
   assert.ok(profTrait.configuration.grants.includes("skills:ani"));
 
-  assert.ok(expTrait, "Must include a forcedExpertise Trait advancement for Animal Handling expertise");
+  assert.ok(
+    expTrait,
+    "Must include an expertise Trait advancement for Animal Handling expertise (preserves pre-existing proficiency on subclass removal)"
+  );
   assert.equal(expTrait.level, 3);
   assert.equal(expTrait.configuration.allowReplacements, false);
   assert.ok(expTrait.configuration.grants.includes("skills:ani"));

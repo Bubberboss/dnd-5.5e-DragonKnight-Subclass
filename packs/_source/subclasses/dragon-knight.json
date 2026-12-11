@@ -93,7 +93,7 @@
           "grants": [
             "skills:ani"
           ],
-          "mode": "forcedExpertise"
+          "mode": "expertise"
         }
       },
       "ooddkAdvTechCh01": {

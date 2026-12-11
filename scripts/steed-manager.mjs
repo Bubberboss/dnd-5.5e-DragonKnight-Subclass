@@ -270,6 +270,9 @@ export async function setTechniqueAbilityPreference(actor, mode) {
   if (typeof mode !== "string" || !VALID_TECHNIQUE_MODES.has(mode)) return null;
 
   await actor.setFlag(MODULE_ID, FLAGS.TECHNIQUE_ABILITY, mode);
+  if (typeof actor.reset === "function") {
+    actor.reset();
+  }
   if (actor.sheet?.rendered && typeof actor.sheet.render === "function") {
     actor.sheet.render();
   }
@@ -609,6 +612,9 @@ export async function assignSteed(
   }
 
   await riderActor.setFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID, resolvedSteed.uuid);
+  if (typeof riderActor.reset === "function") {
+    riderActor.reset();
+  }
 
   if (!silent) {
     for (const warning of validation.warnings) {
@@ -649,6 +655,10 @@ export async function clearSteed(riderActor, { silent = false } = {}) {
     await riderActor.unsetFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID);
   } else if (typeof riderActor.setFlag === "function") {
     await riderActor.setFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID, null);
+  }
+
+  if (typeof riderActor.reset === "function") {
+    riderActor.reset();
   }
 
   let renderedViaMounted = false;

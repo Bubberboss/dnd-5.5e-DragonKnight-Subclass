@@ -160,7 +160,12 @@ export function prepareSteedWidgetContext(actor, { editable = true } = {}) {
         unlinkedToken: steed.prototypeToken?.actorLink === false,
         hp: {
           value: Number(steed.system?.attributes?.hp?.value ?? 0) || 0,
-          max: Number(steed.system?.attributes?.hp?.max ?? 0) || 0,
+          max:
+            Number(
+              steed.system?.attributes?.hp?.effectiveMax ??
+                steed.system?.attributes?.hp?.max ??
+                0,
+            ) || 0,
           temp: Number(steed.system?.attributes?.hp?.temp ?? 0) || 0,
         },
         strModFormatted: formatSignedMod(steed.system?.abilities?.str?.mod ?? 0),
@@ -302,9 +307,14 @@ function activateWidgetListeners(panel, actor, { editable = true } = {}) {
     });
 
     panel.addEventListener("drop", async (event) => {
+      panel.classList.remove("is-drag-over");
+      const dragData = extractDragData(event);
+      // Let non-Actor/Token drops (e.g. Items, Feats, ActiveEffects) bubble to CharacterActorSheet.
+      if (dragData?.type && dragData.type !== "Actor" && dragData.type !== "Token") {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      panel.classList.remove("is-drag-over");
       await handleSteedDrop(actor, event);
     });
   }
@@ -362,28 +372,71 @@ export async function onRenderCharacterActorSheet(app, html) {
 }
 
 /**
- * Re-render any open Dragon Knight character sheet whose linked steed matches `steedActor`.
- * Keeps live HP, Temp HP, STR mod, and Trample DC fresh whenever the steed updates or is deleted.
+ * Iterate over `game.actors` safely across Foundry Collections, Maps, and Arrays.
+ * @returns {Array<any>}
+ */
+function getWorldActorList() {
+  const actors = globalThis.game?.actors;
+  if (!actors) return [];
+  if (typeof actors.values === "function") return Array.from(actors.values());
+  if (Array.isArray(actors)) return actors;
+  if (typeof actors[Symbol.iterator] === "function") return Array.from(actors);
+  return [];
+}
+
+/**
+ * Reset derived data and re-render any open Dragon Knight character sheet whose linked steed
+ * matches `steedActor`. Calling `rider.reset()` ensures prepared activity fields like Trample's
+ * `save.dc.value` and `labels.save` immediately reflect changes to the steed's STR modifier.
  * @param {any} steedActor
  */
 export function rerenderLinkedRiders(steedActor) {
   if (!steedActor?.uuid) return;
   if (steedActor.type && steedActor.type !== "npc") return;
 
-  const actors = globalThis.game?.actors;
-  if (!actors) return;
-
-  const actorList =
-    typeof actors.values === "function"
-      ? Array.from(actors.values())
-      : Array.isArray(actors)
-        ? actors
-        : [];
-
-  for (const rider of actorList) {
+  for (const rider of getWorldActorList()) {
     if (!rider || rider.uuid === steedActor.uuid) continue;
     if (!isDragonKnight(rider)) continue;
     if (getLinkedSteedUuid(rider) !== steedActor.uuid) continue;
+    if (typeof rider.reset === "function") {
+      rider.reset();
+    }
+    if (rider.sheet?.rendered && typeof rider.sheet.render === "function") {
+      rider.sheet.render();
+    }
+  }
+}
+
+/**
+ * Synchronize linked Dragon Knight riders whenever an ActiveEffect on an NPC steed
+ * (direct or transferred from an embedded item) is created, updated, or deleted.
+ * @param {any} effect
+ */
+export function onSteedActiveEffectChange(effect) {
+  const parentActor =
+    effect?.target?.documentName === "Actor"
+      ? effect.target
+      : effect?.parent?.documentName === "Actor"
+        ? effect.parent
+        : effect?.parent?.parent?.documentName === "Actor"
+          ? effect.parent.parent
+          : effect?.actor ?? null;
+  if (!parentActor) return;
+  rerenderLinkedRiders(parentActor);
+}
+
+/**
+ * Refresh all Dragon Knight World Actors that have a linked Tamed Steed once `game.actors`
+ * has finished initializing (during Foundry's `ready` hook), fixing any startup document-order
+ * case where a rider Actor prepared its items/Trample DC before its Steed Actor was initialized.
+ */
+export function refreshAllDragonKnights() {
+  for (const rider of getWorldActorList()) {
+    if (!rider || !isDragonKnight(rider)) continue;
+    if (!getLinkedSteedUuid(rider)) continue;
+    if (typeof rider.reset === "function") {
+      rider.reset();
+    }
     if (rider.sheet?.rendered && typeof rider.sheet.render === "function") {
       rider.sheet.render();
     }
@@ -402,6 +455,9 @@ export function registerSheetIntegration() {
   hooks.on("renderCharacterActorSheet", onRenderCharacterActorSheet);
   hooks.on("updateActor", rerenderLinkedRiders);
   hooks.on("deleteActor", rerenderLinkedRiders);
+  hooks.on("createActiveEffect", onSteedActiveEffectChange);
+  hooks.on("updateActiveEffect", onSteedActiveEffectChange);
+  hooks.on("deleteActiveEffect", onSteedActiveEffectChange);
 
   registeredHooks.add(hooks);
   return true;

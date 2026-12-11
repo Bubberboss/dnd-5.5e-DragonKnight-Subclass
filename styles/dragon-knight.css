@@ -348,6 +348,10 @@
   padding: 0.25rem;
 }
 
+.ood-dk-steed-picker [hidden] {
+  display: none !important;
+}
+
 .ood-dk-picker-toolbar {
   display: flex;
   flex-direction: column;

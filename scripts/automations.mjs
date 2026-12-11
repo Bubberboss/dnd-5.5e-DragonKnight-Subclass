@@ -789,16 +789,18 @@ export async function handleTramplePostUse(actor) {
 
 /**
  * Trigger a single melee attack entry returned by `getSteedMeleeAttacks`.
+ * Forwards the triggering DOM event when present so dnd5e modifier keys (Alt/Ctrl/Shift) work.
  * @param {{ item: any, activity: any | null, name: string }} attack
+ * @param {Event | null} [event]
  * @returns {Promise<any>}
  */
-export async function triggerSteedMeleeAttack(attack) {
+export async function triggerSteedMeleeAttack(attack, event = null) {
   if (!attack) return null;
   if (typeof attack.activity?.use === "function") {
-    return attack.activity.use();
+    return event ? attack.activity.use({ event }) : attack.activity.use();
   }
   if (typeof attack.item?.use === "function") {
-    return attack.item.use();
+    return event ? attack.item.use({ event }) : attack.item.use();
   }
   return null;
 }
@@ -854,9 +856,10 @@ export async function promptSteedMeleeAttackPicker(steed, attacks) {
 /**
  * Handle clicking the "Roll [Steed]'s Melee Attack" button on a Trample chat card.
  * @param {any} message
+ * @param {Event | null} [event]
  * @returns {Promise<{ ok: boolean, reason?: string, mode?: "direct" | "picker", triggered?: any }>}
  */
-export async function handleTrampleAttackAction(message) {
+export async function handleTrampleAttackAction(message, event = null) {
   const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD) ?? {};
   const rider = resolveUuidSync(cardFlags.riderUuid);
   const steed = resolveUuidSync(cardFlags.steedUuid) ?? (rider ? getLinkedSteed(rider) : null);
@@ -884,7 +887,7 @@ export async function handleTrampleAttackAction(message) {
   }
 
   if (attacks.length === 1) {
-    await triggerSteedMeleeAttack(attacks[0]);
+    await triggerSteedMeleeAttack(attacks[0], event);
     return { ok: true, mode: "direct", triggered: attacks[0] };
   }
 
@@ -893,7 +896,7 @@ export async function handleTrampleAttackAction(message) {
     return { ok: false, reason: "cancelled" };
   }
 
-  await triggerSteedMeleeAttack(selected);
+  await triggerSteedMeleeAttack(selected, event);
   return { ok: true, mode: "picker", triggered: selected };
 }
 
@@ -1219,9 +1222,10 @@ export async function handleSubjugationPostUse(actor, { targets } = {}) {
 /**
  * Handle clicking the "Roll Animal Handling" button on a Subjugation chat card.
  * @param {any} message
+ * @param {Event | null} [event]
  * @returns {Promise<{ ok: boolean, reason?: string, roll?: any }>}
  */
-export async function handleSubjugationRollAction(message) {
+export async function handleSubjugationRollAction(message, event = null) {
   const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD) ?? {};
   const rider = resolveUuidSync(cardFlags.riderUuid);
 
@@ -1233,7 +1237,8 @@ export async function handleSubjugationRollAction(message) {
     return { ok: false, reason: "no-roll-skill" };
   }
 
-  const roll = await rider.rollSkill({ skill: "ani" });
+  const rollConfig = event ? { skill: "ani", event } : { skill: "ani" };
+  const roll = await rider.rollSkill(rollConfig);
   return { ok: true, roll };
 }
 
@@ -1390,26 +1395,69 @@ export async function applyMasteryShortRestRecovery(actor) {
 /* -------------------------------------------------------------------------- */
 
 /**
+ * Shared guard verifying that the Actor's `mounted-techniques` pool has at least 1
+ * remaining use whenever resource consumption is enabled for a Mounted Technique.
+ * @param {any} actor
+ * @param {any} activity
+ * @param {any} [usageConfig]
+ * @returns {boolean} True if allowed to proceed, false if blocked.
+ */
+function checkMountedTechniquePoolRemaining(actor, activity, usageConfig) {
+  if (!isResourceConsumptionEnabled(usageConfig, activity)) {
+    return true;
+  }
+  const pool = getActorFeatureByIdentifier(actor, ITEM_IDENTIFIERS.MOUNTED_TECHNIQUES);
+  if (!pool) return true;
+
+  const { remaining } = getItemUsesInfo(pool, actor);
+  if (remaining <= 0) {
+    globalThis.ui?.notifications?.warn?.(
+      localize("OOD_DK.Notifications.NoTechniqueUses", { rider: actor.name ?? "" }),
+    );
+    return false;
+  }
+  return true;
+}
+
+/**
  * `dnd5e.preUseActivity(activity, usageConfig, dialogConfig, messageConfig)`
- * - Non-blocking warning if using a steed-dependent feature without a Tamed Steed.
- * - Blocks Mounted Techniques if 0 pool uses remain.
+ * - Non-blocking warning if using a steed-dependent feature without a Tamed Steed
+ *   (and blocks `Restoring Your Tamed Steed` when no owned steed exists so its 1/Long Rest
+ *   charge is never burned on a no-op).
+ * - Blocks Mounted Techniques if 0 pool uses remain when no Usage Dialog will open
+ *   (when a Usage Dialog will open, defers the check to `dnd5e.preActivityConsumption`
+ *   so the player can uncheck resource consumption in the dialog).
  * - Validates Second Wind restoration activities before execution.
  * @param {any} activity
  * @param {any} [usageConfig]
+ * @param {any} [dialogConfig]
  * @returns {boolean | undefined}
  */
-export function onPreUseActivity(activity, usageConfig) {
+export function onPreUseActivity(activity, usageConfig, dialogConfig) {
   const actor = resolveActivityActor(activity);
   if (!actor) return undefined;
 
   const item = activity?.item ?? null;
   const role = getActivityRole(activity);
+  const steed = getLinkedSteed(actor);
 
-  // 1. Non-blocking warning when using steed-dependent abilities without an assigned steed.
-  if (isSteedDependentActivity(activity) && !getLinkedSteed(actor)) {
+  // 1. Warn when using steed-dependent abilities without an assigned steed.
+  if (isSteedDependentActivity(activity) && !steed) {
     globalThis.ui?.notifications?.warn?.(
       localize("OOD_DK.Notifications.NoSteedWarning", { rider: actor.name ?? "" }),
     );
+    // Do not burn the 1/Long Rest charge of Restoring Your Tamed Steed when there is no steed to restore.
+    if (role === ACTIVITY_ROLES.RESTORE_STEED) {
+      return false;
+    }
+  }
+
+  // Also guard Restoring Your Tamed Steed when the linked steed is not owned by the user.
+  if (role === ACTIVITY_ROLES.RESTORE_STEED && steed && steed.isOwner !== true) {
+    globalThis.ui?.notifications?.warn?.(
+      localize("OOD_DK.Notifications.SteedNotOwned", { steed: steed.name ?? "" }),
+    );
+    return false;
   }
 
   // 2. Guard Mounted Techniques against 0 remaining pool uses.
@@ -1418,16 +1466,16 @@ export function onPreUseActivity(activity, usageConfig) {
     role === ACTIVITY_ROLES.MOUNTED_TECHNIQUE ||
     isMountedTechniqueItem(item)
   ) {
-    if (isResourceConsumptionEnabled(usageConfig, activity)) {
-      const pool = getActorFeatureByIdentifier(actor, ITEM_IDENTIFIERS.MOUNTED_TECHNIQUES);
-      if (pool) {
-        const { remaining } = getItemUsesInfo(pool, actor);
-        if (remaining <= 0) {
-          globalThis.ui?.notifications?.warn?.(
-            localize("OOD_DK.Notifications.NoTechniqueUses", { rider: actor.name ?? "" }),
-          );
-          return false;
-        }
+    const willOpenUsageDialog =
+      dialogConfig?.configure === true &&
+      typeof activity?._requiresConfigurationDialog === "function" &&
+      Boolean(activity._requiresConfigurationDialog(usageConfig));
+
+    // If a Usage Dialog is about to open, let it open so the user can uncheck consumption;
+    // `dnd5e.preActivityConsumption` enforces the guard after the dialog closes.
+    if (!willOpenUsageDialog) {
+      if (!checkMountedTechniquePoolRemaining(actor, activity, usageConfig)) {
+        return false;
       }
     }
     return undefined;
@@ -1440,6 +1488,34 @@ export function onPreUseActivity(activity, usageConfig) {
   ) {
     const check = validateSecondWindRestoration(actor, role, item);
     if (!check.ok) return false;
+  }
+
+  return undefined;
+}
+
+/**
+ * `dnd5e.preActivityConsumption(activity, usageConfig, messageConfig)`
+ * Fires after `ActivityUsageDialog` closes and updates `usageConfig.consume.resources`,
+ * enforcing the 0-remaining Mounted Techniques guard if consumption is still enabled.
+ * @param {any} activity
+ * @param {any} [usageConfig]
+ * @returns {boolean | undefined}
+ */
+export function onPreActivityConsumption(activity, usageConfig) {
+  const actor = resolveActivityActor(activity);
+  if (!actor) return undefined;
+
+  const item = activity?.item ?? null;
+  const role = getActivityRole(activity);
+
+  if (
+    role === ACTIVITY_ROLES.TRAMPLE ||
+    role === ACTIVITY_ROLES.MOUNTED_TECHNIQUE ||
+    isMountedTechniqueItem(item)
+  ) {
+    if (!checkMountedTechniquePoolRemaining(actor, activity, usageConfig)) {
+      return false;
+    }
   }
 
   return undefined;
@@ -1738,13 +1814,13 @@ export function onRenderChatMessageHTML(message, html) {
       event?.preventDefault?.();
       switch (action) {
         case CHAT_ACTIONS.ROLL_STEED_ATTACK:
-          await handleTrampleAttackAction(message);
+          await handleTrampleAttackAction(message, event);
           break;
         case CHAT_ACTIONS.COMPLETE_RECOVERY:
           await handleCompleteRecoveryAction(message, button);
           break;
         case CHAT_ACTIONS.ROLL_ANIMAL_HANDLING:
-          await handleSubjugationRollAction(message);
+          await handleSubjugationRollAction(message, event);
           break;
         case CHAT_ACTIONS.ASSIGN_SUBJUGATED_STEED:
           await handleSubjugationAssignAction(message);
@@ -1769,6 +1845,7 @@ export function registerAutomations() {
   REGISTERED_HOOKS.add(hooks);
 
   hooks.on("dnd5e.preUseActivity", onPreUseActivity);
+  hooks.on("dnd5e.preActivityConsumption", onPreActivityConsumption);
   hooks.on("dnd5e.postUseActivity", onPostUseActivity);
   hooks.on("dnd5e.restCompleted", onRestCompleted);
   hooks.on("dnd5e.rollInitiative", onRollInitiative);

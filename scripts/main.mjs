@@ -14,6 +14,7 @@ import {
   registerSheetIntegration,
   prepareSteedWidgetContext,
   handleSteedDrop,
+  refreshAllDragonKnights,
 } from "./sheet-integration.mjs";
 import { SteedPickerApp } from "./apps/steed-picker.mjs";
 import { registerAutomations } from "./automations.mjs";
@@ -30,6 +31,7 @@ export function createModuleApi() {
     buildDragonKnightRollData,
     prepareSteedWidgetContext,
     handleSteedDrop,
+    refreshAllDragonKnights,
   };
 }
 
@@ -66,6 +68,7 @@ export function initializeModule() {
  */
 export function onReady() {
   attachModuleApi();
+  refreshAllDragonKnights();
   console.info(`${MODULE_ID} | Dragon Knight subclass module ready.`);
 }
 

@@ -127,7 +127,11 @@ export function buildSteedPickerContext(
       }),
       hpLabel: localize("OOD_DK.Picker.HP", {
         value: Number(steed.system?.attributes?.hp?.value ?? 0) || 0,
-        max: Number(steed.system?.attributes?.hp?.max ?? 0) || 0,
+        max: Number(
+          steed.system?.attributes?.hp?.effectiveMax ??
+            steed.system?.attributes?.hp?.max ??
+            0,
+        ) || 0,
       }),
     }));
 
@@ -175,20 +179,25 @@ export function createSteedPickerAppClass(Base = resolveBaseApplication()) {
     };
 
     /**
-     * @param {{ actor: any, includeAllOwned?: boolean, searchQuery?: string, id?: string }} [options]
+     * @param {{ actor?: any, includeAllOwned?: boolean, searchQuery?: string, id?: string }} [options]
      */
     constructor(options = {}) {
-      const actor = options.actor ?? null;
+      const {
+        actor = null,
+        includeAllOwned = false,
+        searchQuery = "",
+        ...appOptions
+      } = options;
       const mergedOptions = {
-        ...options,
+        ...appOptions,
         id:
-          options.id ??
+          appOptions.id ??
           (actor?.id ? `ood-dk-steed-picker-${actor.id}` : "ood-dk-steed-picker"),
       };
       super(mergedOptions);
       this.actor = actor;
-      this.includeAllOwned = Boolean(options.includeAllOwned);
-      this.searchQuery = String(options.searchQuery ?? "");
+      this.includeAllOwned = Boolean(includeAllOwned);
+      this.searchQuery = String(searchQuery ?? "");
       this._steedSearchIndex = new Map();
     }
 
@@ -264,6 +273,9 @@ export function createSteedPickerAppClass(Base = resolveBaseApplication()) {
       const listEl = root.querySelector(".ood-dk-picker-list");
       if (listEl) {
         listEl.hidden = visibleCount === 0;
+        if (listEl.style) {
+          listEl.style.display = visibleCount === 0 ? "none" : "";
+        }
       }
 
       let emptyEl = root.querySelector("[data-picker-filter-empty]");
@@ -284,12 +296,14 @@ export function createSteedPickerAppClass(Base = resolveBaseApplication()) {
         }
         if (emptyEl) {
           emptyEl.hidden = false;
+          if (emptyEl.style) emptyEl.style.display = "";
           emptyEl.textContent = localize(
             this.includeAllOwned ? "OOD_DK.Picker.EmptyAll" : "OOD_DK.Picker.Empty",
           );
         }
       } else if (emptyEl) {
         emptyEl.hidden = true;
+        if (emptyEl.style) emptyEl.style.display = "none";
       }
     }
 

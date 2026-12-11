@@ -1060,3 +1060,114 @@ test("Phase 4 regression (C7): Negative techniqueMod with max(0, @dragonKnight.t
   }
 });
 
+test("Phase 4 regression: Usage Dialog deferral via preActivityConsumption, Restore Steed 1/LR charge protection, and DOM click event forwarding", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const { onPreActivityConsumption } = await import("../scripts/automations.mjs");
+
+    const rider = env.addActor(
+      makeDragonKnightActor({
+        id: "dlgRider00000001",
+        level: 5,
+        str: 18, // max 4
+        mountedTechniquesSpent: 4, // 0 remaining
+      })
+    );
+
+    const subdue = rider.items.get("itmSubdueTam0001");
+    const restoreAct = subdue.system.activities.get("actRestoreSt0001");
+    const trampleAct = rider.items.get("itmTrample000001").system.activities.get("actTrample000001");
+
+    // 1. Restoring Your Tamed Steed blocks in preUseActivity when no steed is assigned (or steed is unowned)
+    //    so dnd5e never burns the player's 1/Long Rest charge on a no-op
+    assert.equal(onPreUseActivity(restoreAct, {}), false, "Must block Restore Steed when no steed is assigned");
+    const unownedSteed = env.addActor(makeSteedNpc({ id: "dlgUnownedSteed1", isOwner: false }));
+    await rider.setFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID, unownedSteed.uuid);
+    assert.equal(onPreUseActivity(restoreAct, {}), false, "Must block Restore Steed when steed is unowned");
+
+    // Assign a valid owned steed -> Restore Steed is now allowed!
+    const ownedSteed = env.addActor(
+      makeSteedNpc({
+        id: "dlgOwnedSteed001",
+        name: "Warhorse",
+        isOwner: true,
+        meleeAttacks: [
+          {
+            _id: "wpnHooves0000001",
+            name: "Hooves",
+            type: "weapon",
+            system: {
+              activities: {
+                actHooves0000001: {
+                  _id: "actHooves0000001",
+                  type: "attack",
+                  name: "Hooves",
+                  attack: { type: { value: "melee", classification: "weapon" } },
+                },
+              },
+            },
+          },
+        ],
+      })
+    );
+    await assignSteed(rider, ownedSteed, { silent: true });
+    assert.equal(onPreUseActivity(restoreAct, {}), undefined);
+
+    // 2. When ActivityUsageDialog is about to open at 0 pool uses, preUseActivity lets the dialog open
+    //    and preActivityConsumption blocks only if consumption remains checked after the dialog closes
+    trampleAct._requiresConfigurationDialog = () => true;
+    assert.equal(
+      onPreUseActivity(trampleAct, { consume: { resources: [0] } }, { configure: true }),
+      undefined,
+      "Must allow Usage Dialog to open at 0 uses so user can uncheck consumption"
+    );
+    assert.equal(
+      onPreActivityConsumption(trampleAct, { consume: { resources: [0] } }),
+      false,
+      "Must block in preActivityConsumption if user left consumption checked at 0 uses"
+    );
+    assert.equal(
+      onPreActivityConsumption(trampleAct, { consume: { resources: [] } }),
+      undefined,
+      "Must allow in preActivityConsumption if user unchecked consumption in Usage Dialog"
+    );
+
+    // 3. DOM click events (e.g. Alt-click for Advantage) are forwarded to steed melee attacks and skill rolls
+    const tramplePost = await onPostUseActivity(trampleAct, { consume: { resources: [] } }, {});
+    const altClickEvent = { altKey: true, preventDefault() {} };
+    const trampleDom = new MockElement("div");
+    const attackBtn = new MockElement("button", {
+      "data-ood-dk-action": CHAT_ACTIONS.ROLL_STEED_ATTACK,
+    });
+    trampleDom.appendChild(attackBtn);
+    onRenderChatMessageHTML(tramplePost.message, trampleDom);
+    await attackBtn.listeners.get("click")[0](altClickEvent);
+
+    const hoovesAct = ownedSteed.items.get("wpnHooves0000001").system.activities.get("actHooves0000001");
+    assert.equal(hoovesAct.useCalls.length, 1);
+    assert.deepEqual(
+      hoovesAct.useCalls[0],
+      { event: altClickEvent },
+      "Alt-click event must be forwarded to steed attack activity.use({ event })"
+    );
+
+    env.game.user.targets = new Set([{ actor: ownedSteed }]);
+    const subjPost = await handleSubjugationPostUse(rider);
+    const subjDom = new MockElement("div");
+    const skillBtn = new MockElement("button", {
+      "data-ood-dk-action": CHAT_ACTIONS.ROLL_ANIMAL_HANDLING,
+    });
+    subjDom.appendChild(skillBtn);
+    onRenderChatMessageHTML(subjPost.message, subjDom);
+    await skillBtn.listeners.get("click")[0](altClickEvent);
+    assert.deepEqual(
+      rider.skillRolls[0].config,
+      { skill: "ani", event: altClickEvent },
+      "Click event must be forwarded to rider.rollSkill({ skill: 'ani', event })"
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+

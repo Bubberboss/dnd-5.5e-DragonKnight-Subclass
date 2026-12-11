@@ -180,7 +180,7 @@ export function buildSteedRollData(riderActor) {
         ? clonedAttributes.hp
         : {}),
       value: Number(rawAttributes?.hp?.value ?? defaults.attributes.hp.value) || 0,
-      max: Number(rawAttributes?.hp?.max ?? defaults.attributes.hp.max) || 0,
+      max: Number(rawAttributes?.hp?.effectiveMax ?? rawAttributes?.hp?.max ?? defaults.attributes.hp.max) || 0,
       temp: Number(rawAttributes?.hp?.temp ?? defaults.attributes.hp.temp) || 0,
     },
     ac: {

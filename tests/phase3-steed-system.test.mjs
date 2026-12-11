@@ -891,3 +891,117 @@ test("Phase 3 regression (RT-13): getActorFeatureByIdentifier prefers feat:ident
   }
 });
 
+test("Phase 3 regression: Steed updates, ActiveEffects, and world ready call rider.reset(), and non-Actor drops bubble past the steed panel", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    const {
+      onSteedActiveEffectChange,
+      refreshAllDragonKnights,
+    } = await import("../scripts/sheet-integration.mjs");
+
+    const rider = env.addActor(makeDragonKnightActor({ id: "resetRider000001" }));
+    const steed = env.addActor(makeSteedNpc({ id: "resetSteed000001", hp: 20, maxHp: 20 }));
+    steed.system.attributes.hp.effectiveMax = 25; // e.g. Aid spell
+
+    let resetCalls = 0;
+    rider.reset = () => {
+      resetCalls++;
+    };
+
+    // 1. assignSteed calls rider.reset()
+    await assignSteed(rider, steed, { silent: true });
+    assert.equal(resetCalls, 1, "assignSteed must call rider.reset() so Trample save.dc.value recalculates");
+
+    // 2. rerenderLinkedRiders calls rider.reset() even when rider.sheet.rendered is false
+    rider.sheet.rendered = false;
+    rerenderLinkedRiders(steed);
+    assert.equal(resetCalls, 2, "Steed update must call rider.reset() even when rider sheet is closed");
+
+    // 3. Steed ActiveEffect change (direct or transferred via item) triggers rider.reset()
+    onSteedActiveEffectChange({ parent: steed });
+    assert.equal(resetCalls, 3, "Direct steed ActiveEffect change must reset linked rider");
+    onSteedActiveEffectChange({ parent: { documentName: "Item", parent: steed } });
+    assert.equal(resetCalls, 4, "Transferred item ActiveEffect on steed must reset linked rider");
+
+    // 4. refreshAllDragonKnights (world ready sync) calls rider.reset()
+    refreshAllDragonKnights();
+    assert.equal(resetCalls, 5, "refreshAllDragonKnights must reset linked Dragon Knights after world load");
+
+    // 5. effectiveMax is reflected in widget, picker, and roll data
+    assert.equal(prepareSteedWidgetContext(rider).steed.hp.max, 25);
+    assert.equal(buildSteedPickerContext(rider).steeds[0].hpLabel, "HP 20/25");
+    assert.equal(buildSteedRollData(rider).attributes.hp.max, 25);
+
+    // 6. SteedPickerApp strips custom options (actor/includeAllOwned/searchQuery) from super(options)
+    //    and sets inline display:none on .ood-dk-picker-list during zero-match search
+    const LivePicker = createSteedPickerAppClass(MockHandlebarsApplicationMixin(MockApplicationV2));
+    const picker = new LivePicker({ actor: rider, includeAllOwned: true, searchQuery: "zzznomatch" });
+    assert.equal("actor" in picker.options, false, "Must not leak Actor5e instance into ApplicationV2 options");
+    assert.equal("includeAllOwned" in picker.options, false);
+    assert.equal("searchQuery" in picker.options, false);
+    await picker.render();
+    const listEl = new MockElement("div", { class: "ood-dk-picker-list" });
+    listEl.appendChild(
+      new MockElement("button", {
+        class: "ood-dk-picker-item",
+        "data-steed-uuid": steed.uuid,
+        "data-steed-name": steed.name,
+      })
+    );
+    picker.element.appendChild(listEl);
+    picker._applySearchFilter(picker.element);
+    assert.equal(listEl.hidden, true);
+    assert.equal(listEl.style.display, "none", "Zero-match search must set display:none on flex picker list");
+
+    // 7. Dropping a non-Actor/non-Token (e.g. an Item) onto the widget panel MUST bubble to CharacterActorSheet
+    const origCreateElement = globalThis.document.createElement.bind(globalThis.document);
+    globalThis.document.createElement = (tag) => {
+      const el = origCreateElement(tag);
+      if (String(tag).toLowerCase() === "template") {
+        const panel = new MockElement("section", {
+          class: "ood-dk-steed-panel is-drag-over",
+          "data-ood-dk-widget": "",
+        });
+        Object.defineProperty(el, "innerHTML", { set() {}, get: () => "" });
+        el.content = { firstElementChild: panel };
+      }
+      return el;
+    };
+
+    const sheetRoot = new MockElement("form");
+    const featuresTab = new MockElement("section", { class: "tab", "data-tab": "features" });
+    sheetRoot.appendChild(featuresTab);
+
+    let bubbledDrops = 0;
+    sheetRoot.addEventListener("drop", () => {
+      bubbledDrops++;
+    });
+
+    await onRenderCharacterActorSheet({ document: rider, isEditable: true }, sheetRoot);
+    const panel = featuresTab.querySelector("[data-ood-dk-widget]");
+
+    // Item drop bubbles to sheetRoot
+    panel.dispatchEvent({
+      type: "drop",
+      dataTransfer: {
+        getData: (mime) =>
+          mime === "text/plain" ? JSON.stringify({ type: "Item", uuid: "Item.feat0001" }) : "",
+      },
+    });
+    assert.equal(bubbledDrops, 1, "Item drops over the steed panel must bubble to CharacterActorSheet");
+    assert.equal(panel.classList.contains("is-drag-over"), false);
+
+    // Actor drop is intercepted by the steed panel and does NOT bubble to Polymorph/_onDropActor
+    panel.dispatchEvent({
+      type: "drop",
+      dataTransfer: {
+        getData: (mime) =>
+          mime === "text/plain" ? JSON.stringify({ type: "Actor", uuid: steed.uuid }) : "",
+      },
+    });
+    assert.equal(bubbledDrops, 1, "Actor drops on the steed panel must not bubble to _onDropActor");
+  } finally {
+    env.cleanup();
+  }
+});
+
