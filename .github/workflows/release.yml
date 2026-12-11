@@ -1,0 +1,61 @@
+name: Release Foundry VTT Module
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies and verify tests
+        run: |
+          npm ci
+          npm test
+
+      - name: Package module.zip
+        run: |
+          zip -r module.zip \
+            module.json \
+            README.md \
+            lang \
+            styles \
+            templates \
+            scripts \
+            packs/dragon-knight-items \
+            packs/dragon-knight-actors \
+            -x 'packs/*/LOCK' 'packs/*/LOG' 'packs/*/LOG.old'
+
+      - name: Create GitHub Release with module.json and module.zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" module.json module.zip \
+            --title "${TAG} — Dragon Knight Subclass (Foundry v14 / dnd5e 2024)" \
+            --notes "## Odyssey of the Dragonlords: Dragon Knight (${TAG})
+
+          Foundry VTT **v14** / \`dnd5e\` **6.x (2024 ruleset)** module implementing the **Dragon Knight** Fighter subclass and dynamic **Tamed Steed** system.
+
+          ### Included Content
+          - **Compendium Packs:** \`Dragon Knight\` Fighter subclass (Level 3, 7, 10, 15, 18 advancements), all 7 core subclass features, all 7 **Mounted Techniques**, and the **Young Zephyr Drake** NPC Actor.
+          - **Tamed Steed Linking & UI:** Character Sheet v2 Tamed Steed panel, drag-and-drop assignment, ApplicationV2 Steed Picker (strict Owner permission filtering + homebrew mount toggle), and live \`@steed.*\` / \`@dragonKnight.*\` roll data.
+          - **Player-Permission Automations:** Trample follow-up melee attack button/picker, Bonded Steed Long Rest Temp HP, Restoring Your Tamed Steed (1 HP + Unconscious -> 1-minute recovery), Subjugation eligibility validator, Knight of the Saddle Initiative bonus & technique regain, Mastery Short Rest recovery, and Second Wind restoration activities.
+
+          ### Installation (Manifest URL)
+          \`\`\`
+          https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass/releases/latest/download/module.json
+          \`\`\`"
