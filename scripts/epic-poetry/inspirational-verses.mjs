@@ -579,20 +579,24 @@ export async function promptInspirationalVersePicker(bardActor, targetActor) {
     rejectClose: false,
   });
 
-  if (!result || result === "cancel") return null;
-  if (typeof result === "string") {
-    return {
-      verseKey: result,
-      damageType: result === "vigor" ? EP_DAMAGE_TYPES[0] : null,
-    };
+  let pickedKey = null;
+  let pickedDamageType = null;
+  if (typeof result === "string" && result !== "cancel") {
+    pickedKey = result;
+    pickedDamageType = result === "vigor" ? EP_DAMAGE_TYPES[0] : null;
+  } else if (result && typeof result === "object" && result.verseKey) {
+    pickedKey = result.verseKey;
+    pickedDamageType = result.verseKey === "vigor" ? result.damageType || EP_DAMAGE_TYPES[0] : null;
   }
-  if (typeof result === "object" && result.verseKey) {
-    return {
-      verseKey: result.verseKey,
-      damageType: result.verseKey === "vigor" ? result.damageType || EP_DAMAGE_TYPES[0] : null,
-    };
-  }
-  return null;
+  if (!pickedKey) return null;
+
+  const matched = verses.find((v) => v.key === pickedKey && v.unlocked);
+  if (!matched) return null;
+
+  return {
+    verseKey: matched.key,
+    damageType: matched.key === "vigor" ? pickedDamageType || EP_DAMAGE_TYPES[0] : null,
+  };
 }
 
 /**
@@ -1059,6 +1063,7 @@ export async function handleProtectionZeroHpIntercept(actor, changes = {}, optio
 
   const rawNewHp =
     changes?.system?.attributes?.hp?.value ??
+    changes?.["system.attributes.hp.value"] ??
     globalThis.foundry?.utils?.getProperty?.(changes, "system.attributes.hp.value");
   if (rawNewHp !== undefined && Number(rawNewHp) > 0) {
     return { ok: false, reason: "above-zero" };
@@ -1335,6 +1340,7 @@ export function onProtectionPreUpdateActor(actor, changes) {
   if (!active || active.data.verseKey !== "protection") return;
   const newHp =
     changes?.system?.attributes?.hp?.value ??
+    changes?.["system.attributes.hp.value"] ??
     globalThis.foundry?.utils?.getProperty?.(changes, "system.attributes.hp.value");
   if (newHp === undefined || Number(newHp) > 0) return;
   const currHp = Number(actor.system?.attributes?.hp?.value ?? 0);
@@ -1347,6 +1353,7 @@ export async function onProtectionUpdateActor(actor, changes, options, userId) {
   if (userId && currentUserId && userId !== currentUserId) return null;
   const newHp =
     changes?.system?.attributes?.hp?.value ??
+    changes?.["system.attributes.hp.value"] ??
     globalThis.foundry?.utils?.getProperty?.(changes, "system.attributes.hp.value");
   if (newHp === undefined || Number(newHp) > 0) return null;
   return handleProtectionZeroHpIntercept(actor, changes, options);

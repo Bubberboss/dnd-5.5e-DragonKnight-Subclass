@@ -1877,3 +1877,163 @@ test("Epic Poetry final 4-agent sweep (Lv 6, Lv 14, Socket & Chronicle): native 
     env.cleanup();
   }
 });
+
+test("Final sweep regressions: picker locked-tier guard, preUseActivity target checks, flat HP keys, GM-controlled BI ally, and Poetic End parent multi-LR", async () => {
+  const env = createFoundryEnvironment({ isGM: true });
+  try {
+    registerEpicPoetrySocket();
+    registerEpicVerses();
+    registerInspirationalVerses();
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENFORCE_VERSE_THRESHOLDS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENABLE_REACTION_PROMPTS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.AUTO_ARMORED_POET_RANGE_CHECK, { default: true });
+
+    const bard = env.addActor(makeBard({ id: "fsBard0000000001", name: "Orpheus", level: 14, cha: 14, verseCount: 10 }));
+    const ally1 = env.addActor(makeAlly({ id: "fsAlly0000000001", name: "Jason", hp: 12, maxHp: 30 }));
+    const ally2 = env.addActor(makeAlly({ id: "fsAlly0000000002", name: "Atalanta", hp: 15, maxHp: 30 }));
+    const ally3 = env.addActor(makeAlly({ id: "fsAlly0000000003", name: "Heracles", hp: 20, maxHp: 40 }));
+    const foe = env.addActor({
+      _id: "fsFoe00000000001",
+      name: "Gorgon",
+      type: "npc",
+      isOwner: false,
+      hasPlayerOwner: false,
+      prototypeToken: { disposition: -1 },
+      system: { attributes: { hp: { value: 25, max: 25, temp: 0 } } },
+    });
+
+    const bardTok = env.addCanvasToken(bard, { id: "fsTokBard", x: 0, y: 0 });
+    const ally1Tok = env.addCanvasToken(ally1, { id: "fsTokAlly1", x: 100, y: 0 }); // 5 ft
+    const ally2Tok = env.addCanvasToken(ally2, { id: "fsTokAlly2", x: 200, y: 0 }); // 10 ft
+    const farTok = env.addCanvasToken(ally3, { id: "fsTokAlly3", x: 800, y: 0 }); // 40 ft (> 30 ft)
+    const foeTok = env.addCanvasToken(foe, { id: "fsTokFoe", x: 100, y: 0, disposition: -1 });
+    assert.ok(bardTok && ally1Tok && ally2Tok && farTok && foeTok);
+
+    // 1. promptInspirationalVersePicker rejects locked verse even if dialog returns it
+    await env.game.settings.set(MODULE_ID, EP_SETTINGS.ENFORCE_VERSE_THRESHOLDS, true);
+    env.DialogV2.queueResult({ verseKey: "spellheart", damageType: null });
+    const lockedPick = await promptInspirationalVersePicker(bard, ally1);
+    assert.equal(lockedPick, null, "Picker must reject locked verse (threshold 120 > count 10)");
+
+    env.DialogV2.queueResult({ verseKey: "agility", damageType: null });
+    const unlockedPick = await promptInspirationalVersePicker(bard, ally1);
+    assert.deepEqual(unlockedPick, { verseKey: "agility", damageType: null });
+
+    await env.game.settings.set(MODULE_ID, EP_SETTINGS.ENFORCE_VERSE_THRESHOLDS, false);
+    env.DialogV2.queueResult({ verseKey: "spellheart", damageType: null });
+    const overridePick = await promptInspirationalVersePicker(bard, ally1);
+    assert.deepEqual(overridePick, { verseKey: "spellheart", damageType: null });
+    await env.game.settings.set(MODULE_ID, EP_SETTINGS.ENFORCE_VERSE_THRESHOLDS, true);
+
+    // 2. onEpicVersesPreUseActivity validates target count, 30-ft range, and Tragedy ally validity
+    const evItem = bard.items.get("itmEpicVerses001");
+    const comedyAct = evItem.system.activities.get("actComedy0000001");
+    const ironyAct = evItem.system.activities.get("actIrony00000001");
+    const tragedyAct = evItem.system.activities.get("actTragedy000001");
+
+    // Comedy with 3 targets when CHA mod = 2 -> blocked in preUseActivity
+    assert.equal(
+      onEpicVersesPreUseActivity(comedyAct, { targets: [ally1, ally2, foe] }),
+      false,
+      "preUseActivity must block Comedy exceeding max(1, CHA mod) targets"
+    );
+    // Comedy with out-of-range target (40 ft > 30 ft) -> blocked in preUseActivity
+    assert.equal(
+      onEpicVersesPreUseActivity(comedyAct, { targets: [ally3] }),
+      false,
+      "preUseActivity must block Comedy target beyond 30 ft"
+    );
+    // Irony with 2 targets -> blocked in preUseActivity
+    assert.equal(
+      onEpicVersesPreUseActivity(ironyAct, { targets: [ally1, ally2] }),
+      false,
+      "preUseActivity must block Irony with more than 1 target"
+    );
+    // Tragedy targeting hostile NPC or self -> blocked in preUseActivity
+    assert.equal(
+      onEpicVersesPreUseActivity(tragedyAct, { targets: [foe] }),
+      false,
+      "preUseActivity must block Tragedy targeting hostile creature"
+    );
+    assert.equal(
+      onEpicVersesPreUseActivity(tragedyAct, { targets: [bard] }),
+      false,
+      "preUseActivity must block Tragedy targeting the Bard themselves"
+    );
+
+    // 3. Flat dot-notation HP update triggers Tragedy and Protection hooks
+    env.messages.length = 0;
+    const flatZero = { "system.attributes.hp.value": 0 };
+    env.Hooks.callAll("preUpdateActor", ally1, flatZero, {});
+    ally1.system.attributes.hp.value = 0;
+    await env.Hooks.callAll("updateActor", ally1, flatZero, {}, env.game.user.id);
+    const flatTragedyCards = env.messages.filter(
+      (m) => m.flags?.[MODULE_ID]?.[EP_FLAGS.CHAT_CARD]?.kind === "tragedy"
+    );
+    assert.equal(flatTragedyCards.length, 1, "Flat dot-notation HP=0 update must trigger Tragedy prompt");
+
+    ally2.system.attributes.hp.value = 10;
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally2, verseKey: "protection" });
+    env.DialogV2.queueResult(true);
+    env.Roll.queueResult(6);
+    onProtectionPreUpdateActor(ally2, flatZero);
+    ally2.system.attributes.hp.value = 0;
+    const flatProtRes = await onProtectionUpdateActor(ally2, flatZero, {}, env.game.user.id);
+    assert.equal(flatProtRes?.ok, true, "Flat dot-notation HP=0 update must trigger Protection intercept");
+    assert.equal(ally2.system.attributes.hp.value, 6);
+
+    // 4. onRollFormulaEpicVerses resolves GM-controlled ally token when game.user.character is null
+    env.messages.length = 0;
+    env.game.user.character = null;
+    env.canvas.tokens.controlled = [ally1Tok];
+    const biItem = bard.items.get("itmBI00000000001");
+    const inspireAct = biItem.system.activities.get("actInspire000001");
+    await env.Hooks.callAll("dnd5e.rollFormula", [{ total: 7 }], { subject: inspireAct });
+    const ironyPrompt = env.messages.find(
+      (m) => m.flags?.[MODULE_ID]?.[EP_FLAGS.CHAT_CARD]?.kind === "irony"
+    );
+    assert.ok(ironyPrompt, "GM-controlled ally BI roll must dispatch Irony prompt");
+    assert.equal(
+      ironyPrompt.flags[MODULE_ID][EP_FLAGS.CHAT_CARD].triggerActorUuid,
+      ally1.uuid,
+      "Irony prompt must identify GM-controlled ally token for Armored Poet 5-ft check"
+    );
+    assert.equal(
+      ironyPrompt.flags[MODULE_ID][EP_FLAGS.CHAT_CARD].within5Ft,
+      true,
+      "Ally at 5 ft must be detected as within Armored Poet range"
+    );
+
+    // 5. getEligiblePoeticEndItems excludes activities whose parent item is multi-Long-Rest restricted
+    ally1.items.set("featParentMultiLR", {
+      id: "featParentMultiLR",
+      name: "Divine Intervention",
+      type: "feat",
+      flags: { [MODULE_ID]: { multiLongRest: true } },
+      system: {
+        identifier: "divine-intervention",
+        uses: { max: 0, spent: 0, recovery: [] },
+        activities: new Map([
+          [
+            "actDivine0000001",
+            {
+              id: "actDivine0000001",
+              name: "Invoke",
+              uses: { max: 1, spent: 1, recovery: [{ period: "lr", type: "recoverAll" }] },
+            },
+          ],
+        ]),
+      },
+      async update() {},
+    });
+    const eligAfterParentMulti = getEligiblePoeticEndItems(ally1);
+    assert.equal(
+      eligAfterParentMulti.some((e) => e.itemId === "featParentMultiLR"),
+      false,
+      "Activity under a multi-Long-Rest parent item must be excluded from Poetic End"
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+

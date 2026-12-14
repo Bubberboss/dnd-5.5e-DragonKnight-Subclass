@@ -894,6 +894,80 @@ async function createVerseOutcomeMessage(bardActor, bodyText, cardFlags = {}) {
  * }} options
  * @returns {Promise<{ ok: boolean, reason?: string, within5Ft?: boolean, verseNumber?: number, effectIds?: string[], healAmount?: number, penalty?: number }>}
  */
+function resolveAndValidateEpicVerseTargets({
+  bardActor,
+  kind,
+  targets,
+  triggerActor = null,
+} = {}) {
+  let targetEntries;
+  if (kind === "tragedy" && !Array.isArray(targets) && triggerActor) {
+    targetEntries = resolveTargetEntries([triggerActor]);
+  } else {
+    targetEntries = resolveTargetEntries(targets);
+    const tragedyFallbackActor =
+      kind === "tragedy" && !Array.isArray(targets)
+        ? getRecentTrigger("tragedy")?.triggerActor ?? null
+        : null;
+    if (
+      tragedyFallbackActor &&
+      (targetEntries.length === 0 || !targetEntries.some((e) => isFriendlyOrAllyActor(e.actor)))
+    ) {
+      targetEntries = resolveTargetEntries([tragedyFallbackActor]);
+    }
+  }
+
+  if (targetEntries.length === 0) {
+    globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
+    return { ok: false, reason: "no-targets", targetEntries };
+  }
+
+  if (kind === "comedy" || kind === "excellence") {
+    const maxTargets = Math.max(1, Number(bardActor.system?.abilities?.cha?.mod ?? 0) || 0);
+    if (targetEntries.length > maxTargets) {
+      globalThis.ui?.notifications?.warn?.(
+        epLocalize("OOD_EP.Notifications.TooManyTargets", { max: maxTargets }),
+      );
+      return { ok: false, reason: "too-many-targets", targetEntries };
+    }
+    for (const entry of targetEntries) {
+      const inRange = isWithinRangeFeet(
+        bardActor,
+        entry.token ?? entry.actor,
+        COMEDY_EXCELLENCE_RANGE_FT,
+      );
+      if (inRange === false) {
+        globalThis.ui?.notifications?.warn?.(
+          epLocalize("OOD_EP.Notifications.OutOfRange", {
+            target: entry.actor?.name ?? "",
+            range: COMEDY_EXCELLENCE_RANGE_FT,
+          }),
+        );
+        return { ok: false, reason: "out-of-range", targetEntries };
+      }
+    }
+  } else if (targetEntries.length > 1) {
+    globalThis.ui?.notifications?.warn?.(
+      epLocalize("OOD_EP.Notifications.TooManyTargets", { max: 1 }),
+    );
+    return { ok: false, reason: "too-many-targets", targetEntries };
+  }
+
+  if (kind === "tragedy") {
+    const tragedyTarget = targetEntries[0]?.actor;
+    if (
+      !tragedyTarget ||
+      isSameActor(bardActor, tragedyTarget) ||
+      !isFriendlyOrAllyActor(tragedyTarget)
+    ) {
+      globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
+      return { ok: false, reason: "invalid-target", targetEntries };
+    }
+  }
+
+  return { ok: true, targetEntries };
+}
+
 export async function composeEpicVerse({
   bardActor,
   kind,
@@ -914,69 +988,16 @@ export async function composeEpicVerse({
   }
 
   // 1. Resolve targets first so invalid selections never consume BI or verses.
-  let targetEntries;
-  if (kind === "tragedy" && !Array.isArray(targets) && triggerActor) {
-    targetEntries = resolveTargetEntries([triggerActor]);
-  } else {
-    targetEntries = resolveTargetEntries(targets);
-    const tragedyFallbackActor =
-      kind === "tragedy" && !Array.isArray(targets)
-        ? getRecentTrigger("tragedy")?.triggerActor ?? null
-        : null;
-    if (
-      tragedyFallbackActor &&
-      (targetEntries.length === 0 || !targetEntries.some((e) => isFriendlyOrAllyActor(e.actor)))
-    ) {
-      targetEntries = resolveTargetEntries([tragedyFallbackActor]);
-    }
+  const targetValidation = resolveAndValidateEpicVerseTargets({
+    bardActor,
+    kind,
+    targets,
+    triggerActor,
+  });
+  if (!targetValidation.ok) {
+    return { ok: false, reason: targetValidation.reason };
   }
-  if (targetEntries.length === 0) {
-    globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
-    return { ok: false, reason: "no-targets" };
-  }
-
-  if (kind === "comedy" || kind === "excellence") {
-    const maxTargets = Math.max(1, Number(bardActor.system?.abilities?.cha?.mod ?? 0) || 0);
-    if (targetEntries.length > maxTargets) {
-      globalThis.ui?.notifications?.warn?.(
-        epLocalize("OOD_EP.Notifications.TooManyTargets", { max: maxTargets }),
-      );
-      return { ok: false, reason: "too-many-targets" };
-    }
-    for (const entry of targetEntries) {
-      const inRange = isWithinRangeFeet(
-        bardActor,
-        entry.token ?? entry.actor,
-        COMEDY_EXCELLENCE_RANGE_FT,
-      );
-      if (inRange === false) {
-        globalThis.ui?.notifications?.warn?.(
-          epLocalize("OOD_EP.Notifications.OutOfRange", {
-            target: entry.actor?.name ?? "",
-            range: COMEDY_EXCELLENCE_RANGE_FT,
-          }),
-        );
-        return { ok: false, reason: "out-of-range" };
-      }
-    }
-  } else if (targetEntries.length > 1) {
-    globalThis.ui?.notifications?.warn?.(
-      epLocalize("OOD_EP.Notifications.TooManyTargets", { max: 1 }),
-    );
-    return { ok: false, reason: "too-many-targets" };
-  }
-
-  if (kind === "tragedy") {
-    const tragedyTarget = targetEntries[0]?.actor;
-    if (
-      !tragedyTarget ||
-      isSameActor(bardActor, tragedyTarget) ||
-      !isFriendlyOrAllyActor(tragedyTarget)
-    ) {
-      globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
-      return { ok: false, reason: "invalid-target" };
-    }
-  }
+  const { targetEntries } = targetValidation;
 
   // 2. Armored Poet 5 ft. check & BI availability check.
   let within5Ft = typeof triggerWithin5Ft === "boolean" ? triggerWithin5Ft : null;
@@ -1120,10 +1141,10 @@ export async function composeEpicVerse({
 
 /**
  * `dnd5e.preUseActivity` guard for Epic Verses activities:
- * blocks when the triggering creature is NOT within 5 ft. (Armored Poet) and
- * 0 Bardic Inspiration uses remain (deferring unknown sheet clicks to
- * `postUseActivity` when `DialogV2.confirm` is available so 0-BI Armored Poet
- * reactions can still confirm 5-ft. range).
+ * blocks when targets/range are invalid or when the triggering creature is NOT
+ * within 5 ft. (Armored Poet) and 0 Bardic Inspiration uses remain (deferring
+ * unknown sheet clicks to `postUseActivity` when `DialogV2.confirm` is
+ * available so 0-BI Armored Poet reactions can still confirm 5-ft. range).
  * @param {any} activity
  * @param {any} [usageConfig]
  * @param {any} [_dialogConfig]
@@ -1138,15 +1159,13 @@ export function onEpicVersesPreUseActivity(activity, usageConfig, _dialogConfig,
   if (!bardActor || bardActor.isOwner === false) return undefined;
   if (isBardIncapacitatedOrDown(bardActor)) return false;
 
-  const hasExplicitTargets =
-    Array.isArray(usageConfig?.targets) && usageConfig.targets.length > 0;
-  const hasUserTargets = iterateCollection(globalThis.game?.user?.targets).length > 0;
-  const hasTragedyTrigger =
-    kind === "tragedy" &&
-    Boolean(usageConfig?.triggerActor ?? getRecentTrigger("tragedy")?.triggerActor);
-
-  if (!hasExplicitTargets && !hasUserTargets && !hasTragedyTrigger) {
-    globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
+  const targetValidation = resolveAndValidateEpicVerseTargets({
+    bardActor,
+    kind,
+    targets: usageConfig?.targets,
+    triggerActor: usageConfig?.triggerActor ?? null,
+  });
+  if (!targetValidation.ok) {
     return false;
   }
 
@@ -1607,8 +1626,16 @@ export async function triggerTragedyPromptForActor(actor) {
   });
 }
 
+function readHpChangeValue(changes) {
+  return (
+    changes?.system?.attributes?.hp?.value ??
+    changes?.["system.attributes.hp.value"] ??
+    globalThis.foundry?.utils?.getProperty?.(changes, "system.attributes.hp.value")
+  );
+}
+
 function onPreUpdateActorEpicVerses(actor, changes, options) {
-  if (!actor || changes?.system?.attributes?.hp?.value === undefined) return;
+  if (!actor || readHpChangeValue(changes) === undefined) return;
   const prevHp = Number(actor.system?.attributes?.hp?.value);
   if (!Number.isFinite(prevHp)) return;
 
@@ -1623,7 +1650,7 @@ async function onUpdateActorEpicVerses(actor, changes, options, userId) {
   if (userId && currentUserId && userId !== currentUserId) return;
   if (!getEpSetting(EP_SETTINGS.ENABLE_REACTION_PROMPTS, true)) return;
 
-  const rawNewHp = changes?.system?.attributes?.hp?.value;
+  const rawNewHp = readHpChangeValue(changes);
   if (rawNewHp === undefined) return;
   const newHp = Number(rawNewHp);
   if (!Number.isFinite(newHp) || newHp > 0) return;
@@ -1762,10 +1789,13 @@ async function onRollFormulaEpicVerses(rolls, data) {
   if (!Number.isFinite(rollTotal) || rollTotal <= 0) return;
 
   const userChar = globalThis.game?.user?.character ?? null;
+  const controlledAlly = iterateCollection(globalThis.canvas?.tokens?.controlled)
+    .map((t) => t?.actor)
+    .find((a) => a && !isSameActor(a, bardActor));
   const allyActor =
-    userChar && (userChar.uuid ?? userChar.id) !== (bardActor.uuid ?? bardActor.id)
+    userChar && !isSameActor(userChar, bardActor)
       ? userChar
-      : null;
+      : controlledAlly ?? null;
 
   await registerBiRollOutcome({
     allyActor,

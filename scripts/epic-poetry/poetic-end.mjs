@@ -336,7 +336,13 @@ export function getEligiblePoeticEndItems(actor) {
       }
 
       const actUses = activity.uses;
-      if (!actUses || isMultiLongRestRestricted(activity, actUses)) continue;
+      if (
+        !actUses ||
+        isMultiLongRestRestricted(item, itemUses) ||
+        isMultiLongRestRestricted(activity, actUses)
+      ) {
+        continue;
+      }
 
       const spent = Math.max(0, Number(actUses.spent ?? 0) || 0);
       const max = evaluateUsesMax(actUses, actor);
