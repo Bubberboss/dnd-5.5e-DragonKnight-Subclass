@@ -1,0 +1,100 @@
+{
+  "_id": "EpPoJrnPoetry001",
+  "_key": "!journal!EpPoJrnPoetry001",
+  "name": "Recording Your Poetry (Guide & Chronicle Template)",
+  "folder": null,
+  "sort": 0,
+  "ownership": {
+    "default": 0
+  },
+  "categories": [],
+  "flags": {},
+  "pages": [
+    {
+      "_id": "EpPoJrnPgGuide01",
+      "_key": "!journal.pages!EpPoJrnPoetry001.EpPoJrnPgGuide01",
+      "name": "Recording Your Poetry & Epithets",
+      "type": "text",
+      "title": {
+        "show": true,
+        "level": 1
+      },
+      "text": {
+        "format": 1,
+        "content": "<aside class=\"note\"><h4>Recording Your Poetry</h4><p>When you increase your Verse count, you may also want to write down what happened and why, so that you can enjoy reading it later. You should also consider assigning an epithet to each of your allies. Epithets are short compound titles like \"rosy-cheeked,\" \"strong-willed,\" or \"clear-eyed.\" Epic poets use epithets to emphasize a character's most distinguished qualities.</p></aside><p>Bards of the @UUID[Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoSubclsBard01]{College of Epic Poetry} chronicle their companions' deeds across the lifetime of a campaign. Each time you react with @UUID[Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatEpicVr03]{Epic Verses}, your cumulative <strong>Verse count</strong> rises by 1, unlocking increasingly potent benefits for @UUID[Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatInspVr06]{Inspirational Verses} from Level 6 onward.</p><h2>Epic Verses Triggers</h2><ul><li><strong>Comedy (Natural 1):</strong> Up to your Charisma modifier (minimum 1) creatures within 30 feet have Disadvantage on their next D20 Test.</li><li><strong>Excellence (Natural 20):</strong> Up to your Charisma modifier (minimum 1) creatures within 30 feet have Advantage on their next D20 Test.</li><li><strong>Irony (Failed Bardic Inspiration Roll):</strong> One creature of your choice subtracts the ally's Bardic Inspiration roll from their next attack roll or saving throw, whichever comes first.</li><li><strong>Tragedy (Ally Reduced to 0 HP by an Enemy):</strong> Roll a Bardic Inspiration die; that ally regains that many Hit Points.</li></ul><p>With @UUID[Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatArmPoet3]{Armored Poet}, standing within 5 feet of the triggering creature lets you compose an Epic Verse without expending a use of Bardic Inspiration.</p><h2>Inspirational Verses Milestones</h2><table><thead><tr><th>Verse Count</th><th>Unlocked Verse</th><th>Benefit While Holding Bardic Inspiration</th></tr></thead><tbody><tr><td>0+</td><td><strong>Agility</strong></td><td>+10 ft Speed; movement unaffected by Difficult Terrain.</td></tr><tr><td>0+</td><td><strong>Vigor</strong></td><td>Resistance to one chosen damage type + Temporary HP equal to half your Bard level.</td></tr><tr><td>15</td><td><strong>Foresight</strong></td><td>+1d4 to Initiative; treat Bardic Inspiration die rolls of 4 or lower as 5.</td></tr><tr><td>30</td><td><strong>Ingenuity</strong></td><td>Advantage on INT &amp; CHA saves; treat WIS save d20 rolls of 9 or lower as 10.</td></tr><tr><td>60</td><td><strong>Power</strong></td><td>Weapon &amp; Unarmed Strike Critical Hits on 19–20; reroll one die once when attacking with Advantage.</td></tr><tr><td>90</td><td><strong>Protection</strong></td><td>When reduced to 0 HP, may roll and expend the Bardic Inspiration die to drop to that many HP instead.</td></tr><tr><td>120</td><td><strong>Spellheart</strong></td><td>+1 to spell save DC and spell attack bonus.</td></tr></tbody></table>",
+        "markdown": ""
+      },
+      "image": {},
+      "video": {
+        "controls": true,
+        "volume": 0.5
+      },
+      "src": null,
+      "system": {},
+      "sort": 100000,
+      "ownership": {
+        "default": -1
+      },
+      "category": null,
+      "flags": {},
+      "_stats": {
+        "duplicateSource": null,
+        "exportSource": null,
+        "coreVersion": "14.369",
+        "systemId": "dnd5e",
+        "systemVersion": "6.1.2",
+        "createdTime": 1765400000000,
+        "modifiedTime": 1765400000000,
+        "lastModifiedBy": "ooddkbuilder0000"
+      }
+    },
+    {
+      "_id": "EpPoJrnPgEpith02",
+      "_key": "!journal.pages!EpPoJrnPoetry001.EpPoJrnPgEpith02",
+      "name": "Sample Epithets & Verse Log",
+      "type": "text",
+      "title": {
+        "show": true,
+        "level": 1
+      },
+      "text": {
+        "format": 1,
+        "content": "<h2>Sample Compound Epithets</h2><p>In the tradition of Thylean epic poetry, pair each companion's name with a memorable compound epithet that evokes their bearing, deed, or divine favor:</p><ul><li><em>\"rosy-cheeked\"</em>, <em>\"strong-willed\"</em>, <em>\"clear-eyed\"</em> (Odyssey of the Dragonlords, p. 240)</li><li><em>\"bronze-clad\"</em>, <em>\"spear-famed\"</em>, <em>\"shield-breaking\"</em>, <em>\"swift-footed\"</em></li><li><em>\"storm-voiced\"</em>, <em>\"oath-bound\"</em>, <em>\"star-crowned\"</em>, <em>\"silver-tongued\"</em></li><li><em>\"lion-hearted\"</em>, <em>\"unyielding\"</em>, <em>\"fate-defying\"</em>, <em>\"flame-wreathed\"</em></li></ul><h2>Ally Epithets Template</h2><table><thead><tr><th>Companion</th><th>Epithet</th><th>Signature Deed</th></tr></thead><tbody><tr><td><em>Companion Name</em></td><td><em>strong-willed</em></td><td><em>Stood unbroken before the boar's charge</em></td></tr><tr><td><em>Companion Name</em></td><td><em>clear-eyed</em></td><td><em>Pierced the siren's mist with a single arrow</em></td></tr></tbody></table><h2>Verse Log Template</h2><p>Record each Epic Verse as your poem grows across the campaign (the Epic Chronicle button on your character sheet creates and appends to your personal chronicle automatically):</p><ol><li><strong>Verse #1 — Excellence:</strong> <em>Clear-eyed Lyra loosed a true shot that felled the harpy queen mid-shriek, rallying the band under a golden sky.</em></li><li><strong>Verse #2 — Tragedy:</strong> <em>When the bronze-clad champion staggered at death's threshold, a single defiant stanza called their breath back from the Underworld.</em></li></ol>",
+        "markdown": ""
+      },
+      "image": {},
+      "video": {
+        "controls": true,
+        "volume": 0.5
+      },
+      "src": null,
+      "system": {},
+      "sort": 200000,
+      "ownership": {
+        "default": -1
+      },
+      "category": null,
+      "flags": {},
+      "_stats": {
+        "duplicateSource": null,
+        "exportSource": null,
+        "coreVersion": "14.369",
+        "systemId": "dnd5e",
+        "systemVersion": "6.1.2",
+        "createdTime": 1765400000000,
+        "modifiedTime": 1765400000000,
+        "lastModifiedBy": "ooddkbuilder0000"
+      }
+    }
+  ],
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

@@ -1,75 +1,63 @@
-# Odyssey of the Dragonlords: Dragon Knight (Foundry VTT v14)
+# Odyssey of the Dragonlords: Subclasses (Foundry VTT v14)
 
-A standalone Foundry VTT **v14** module (`ood-dragon-knight`) adding the **Dragon Knight** Fighter subclass from *Odyssey of the Dragonlords* (5.5e / 2024 ruleset) for the `dnd5e` system (v6.0+), complete with a dynamic **Tamed Steed** linking system, live `@steed.*` roll data, and player-permission-safe feature automations.
+A standalone Foundry VTT **v14** module (`ood-dragon-knight`) adding the **Dragon Knight** (Fighter) and **College of Epic Poetry** (Bard) subclasses from *Odyssey of the Dragonlords* (5.5e / 2024 ruleset) for the `dnd5e` system (v6.0+).
 
 ## Features
 
 ### Compendium Content
-- **Dragon Knight** Fighter Subclass (`packs/dragon-knight-items`):
+- **Dragon Knight (Fighter)** (`packs/dragon-knight-items` & `packs/dragon-knight-actors`):
   - Full level 3, 7, 10, 15, and 18 Advancements (`ItemGrant`, `ItemChoice` across all 7 Mounted Techniques, and `Trait` granting Animal Handling proficiency & Expertise).
-  - **7 Core Features:** *Mounted Mastery*, *Subdue and Tame* (with full Eligible Mounts table, Subjugation activity, and Restoring Your Tamed Steed + Second Wind recovery), *Mounted Techniques* resource pool, *Bonded Steed*, *Knight's Reprisal*, *Knight of the Saddle*, and *Mastery*.
-  - **7 Mounted Techniques:** *Feigned Shot*, *Braced Charge*, *Pivot Shot*, *Trample*, *Sweeping Charge*, *Swaying Seat*, and *Parting Wind*, each wired to consume 1 use from *Mounted Techniques*.
-- **Young Zephyr Drake** (`packs/dragon-knight-actors`):
-  - Ready-to-import Large Dragon NPC (CR 2) with full 2024 statblock, senses, speeds, *Rend* melee attack, and lore.
+  - **7 Core Features:** *Mounted Mastery*, *Subdue and Tame*, *Mounted Techniques* resource pool, *Bonded Steed*, *Knight's Reprisal*, *Knight of the Saddle*, and *Mastery*.
+  - **7 Mounted Techniques:** *Feigned Shot*, *Braced Charge*, *Pivot Shot*, *Trample*, *Sweeping Charge*, *Swaying Seat*, and *Parting Wind*.
+  - **Young Zephyr Drake** (`packs/dragon-knight-actors`): Ready-to-import Large Dragon NPC (CR 2).
+- **College of Epic Poetry (Bard)** (`packs/epic-poetry-items` & `packs/epic-poetry-journals`):
+  - Full level 3, 6, and 14 Advancements (`Trait` granting Medium Armor training + `ItemGrant` features).
+  - **4 Subclass Features:** *Epic Verses* (Lv 3; Comedy, Excellence, Irony, Tragedy activities), *Armored Poet* (Lv 3), *Inspirational Verses* (Lv 6), and *Poetic End* (Lv 14).
+  - **Recording Your Poetry** (`packs/epic-poetry-journals`): Reference guide and sample epithets / verse log template.
 
-### Tamed Steed System & Automations
-- **Character Sheet v2 Widget:** Injects a **Tamed Steed** panel into the Features tab for Dragon Knights showing the linked mount's portrait (click to open sheet), HP / Temp HP, STR modifier, live **Trample DC** (`8 + @steed.abilities.str.mod + @prof`), a **Mounted** toggle, a **Technique Mod** selector (`Auto` / `STR` / `DEX`), **Assign/Change** & **Clear** controls, and drag-and-drop NPC assignment.
-- **Steed Picker (ApplicationV2):** Filters to `npc` Actors the player has **Owner** permission for (`Beast`, `Monstrosity`, or `Dragon`), with a search bar and a **"Show all owned NPCs"** toggle for GM-approved homebrew mounts. Warns if a steed's prototype token does not have *Link Actor Data* enabled.
-- **Dynamic Roll Data (`@steed.*` & `@dragonKnight.*`):** Exposes live linked steed stats (`@steed.abilities.str.mod`, `@steed.attributes`, `@steed.details`, `@steed.prof`) with safe fallback defaults when unassigned, plus `@dragonKnight.techniqueMod` and `@dragonKnight.fighterLevel`.
-- **Automated Feature Workflows (Player-Permission Safe):**
-  - **Trample Follow-Up:** Appends a **Roll [Steed]'s Melee Attack** button to chat cards (auto-triggers when the steed has 1 melee attack, or opens a quick picker if multiple exist).
-  - **Bonded Steed (Level 7+):** Automatically grants the linked steed Temporary HP equal to Fighter level on Long Rest.
-  - **Restoring Your Tamed Steed:** Sets the steed to 1 HP + `Unconscious` and provides a **Complete 1-Minute Recovery** chat button that restores `floor(maxHP / 2)` HP and clears `Unconscious`.
-  - **Subjugation Helper:** Inspects the targeted token against the Fighter's current Eligible Mounts table row (Size, Type, CR, INT ≤ 5, Fly Speed), computes `DC = 8 + CR`, and offers quick **Roll Animal Handling** and **Assign as Tamed Steed** buttons.
-  - **Knight of the Saddle (Level 15+):** Toggling **Mounted** enables a `+ @prof` Initiative Active Effect; rolling Initiative while mounted regains 1 expended Mounted Technique use.
-  - **Mastery (Level 18):** Restores all expended Mounted Technique uses on a Short Rest.
-  - **Second Wind Recovery:** Atomically expends 1 use of *Second Wind* to restore 1 use of *Mounted Techniques* or *Restoring Your Tamed Steed*.
+### Dragon Knight: Tamed Steed System & Automations
+- **Character Sheet v2 Widget:** Injects a **Tamed Steed** panel into the Features tab showing the linked mount's portrait, HP / Temp HP, STR modifier, live **Trample DC** (`8 + @steed.abilities.str.mod + @prof`), **Mounted** toggle, **Technique Mod** selector (`Auto` / `STR` / `DEX`), **Assign/Change** & **Clear** controls, and drag-and-drop NPC assignment.
+- **Steed Picker (ApplicationV2):** Filters owned `npc` Actors (`Beast`, `Monstrosity`, or `Dragon`), with search and a **"Show all owned NPCs"** toggle.
+- **Dynamic Roll Data (`@steed.*` & `@dragonKnight.*`):** Exposes live linked steed stats and Fighter/technique modifiers.
+- **Feature Workflows:** *Trample* follow-up attack button, *Bonded Steed* (Lv 7+) Long Rest Temp HP, *Restoring Your Tamed Steed* + 1-minute recovery, *Subjugation* target validation (`DC = 8 + CR`), *Knight of the Saddle* (Lv 15+) Initiative bonus & recovery, *Mastery* (Lv 18) Short Rest recharge, and *Second Wind* restoration.
+
+### College of Epic Poetry: Verses Tracker, Chronicle & Automations
+- **Features-Tab Epic Verses Tracker:** Injects an ActorSheetV2-safe **Epic Verses** panel for Epic Poetry Bards showing cumulative Verse count, progress toward the next unlock tier (`0+`, `15`, `30`, `60`, `90`, `120`), active Inspired Allies count, Poetic End cooldown badge, and automated + optional manual (`-1` / `+1` / `Set`) controls.
+- **Epic Chronicle Journal:** One-click creation/opening of an Actor-owned 2-page *Poetry Chronicle* (*Heroic Epithets* & *The Epic Poem*), with optional post-verse prompts that append formatted verse entries.
+- **Lv 3 — Epic Verses & Armored Poet:** Watches D20 rolls for natural 1 (*Comedy*) and natural 20 (*Excellence*), Bardic Inspiration misses (*Irony*), and 0-HP allies (*Tragedy*). Automatically checks *Armored Poet* 5 ft. token proximity to waive Bardic Inspiration expenditure (even at 0 uses), applies/expires one-shot Active Effects via GM-relayed socket calls, and increments Verse count.
+- **Lv 6 — Inspirational Verses:** Disambiguates *Inspire* from Lv 18 *Regain Inspiration* and opens a verse picker gated by Verse thresholds: *Agility* (`0+`), *Vigor* (`0+`), *Foresight* (`15`), *Ingenuity* (`30`), *Power* (`60`), *Protection* (`90`), and *Spellheart* (`120`).
+- **Lv 14 — Poetic End:** Ends all `N` active Bardic Inspirations from the Bard, rolls `1d4+1` per creature to restore eligible Long Rest / dawn `recoverAll` uses (excluding *Spellcasting*, *Mystic Arcanum*, *Poetic End*, spell slots, and multi-rest features), and tracks an `N + 1` Long Rest cooldown.
+
+### Module Settings
+- `allowManualVerseAdjustment` *(World, default `true`)*: Allow owning players to manually adjust their Epic Verse count on the sheet.
+- `enableReactionPrompts` *(World, default `true`)*: Post whispered reaction prompts when Comedy, Excellence, Irony, or Tragedy triggers occur.
+- `enforceVerseThresholds` *(World, default `true`)*: Lock Inspirational Verses until the required Verse count is reached.
+- `autoArmoredPoetRangeCheck` *(World, default `true`)*: Automatically check 5 ft. token distance for the Armored Poet BI waiver.
+- `promptPoetryChronicle` *(Client, default `true`)*: Prompt the player to record a note in their Poetry Chronicle after composing an Epic Verse.
 
 ## Installation
 
 ### Requirements
 - **Foundry VTT:** v14+
 - **Game System:** `dnd5e` v6.0.0+ (verified on v6.1.2)
-- *(Optional)* `libWrapper` (supported automatically if installed; falls back cleanly otherwise)
+- *(Optional)* `libWrapper`, `socketlib` (supported automatically if installed; falls back cleanly to native Foundry APIs)
 
 ### Manual / Manifest Install
 1. Install via Foundry VTT's **Add-on Modules → Install Module** using the manifest URL from `module.json`, or place this repository in `<Foundry Data>/Data/modules/ood-dragon-knight`.
-2. Enable **Odyssey of the Dragonlords: Dragon Knight** in your world's **Manage Modules** settings.
+2. Enable **Odyssey of the Dragonlords: Subclasses** in your world's **Manage Modules** settings.
 
 ## Development
 
-### Setup
+### Setup & Pack Compilation
 ```bash
 npm install
-```
-
-### Building & Unpacking Compendium Packs
-Source JSON documents live in `packs/_source/`:
-- `packs/_source/subclasses/`
-- `packs/_source/features/`
-- `packs/_source/techniques/`
-- `packs/_source/actors/`
-
-Compile source JSON into Foundry LevelDB packs (`packs/dragon-knight-items/` and `packs/dragon-knight-actors/`):
-```bash
-npm run build:packs
-```
-
-Extract LevelDB packs back into `packs/_source/`:
-```bash
-npm run unpack:packs
-```
-
-### Running Tests
-```bash
-npm test
+npm run build:packs   # Compile packs/_source JSON into LevelDB packs
+npm run unpack:packs  # Extract LevelDB packs back into packs/_source
+npm test              # Run full node:test suite
 ```
 
 ## Module API
 
-Once initialized, the module exposes helpers on `game.modules.get("ood-dragon-knight").api`, including:
-- `isDragonKnight(actor)`, `getFighterLevel(actor)`
-- `getLinkedSteed(actor)`, `getLinkedSteedUuid(actor)`, `assignSteed(rider, steed, options)`, `clearSteed(rider)`
-- `isMounted(actor)`, `setMounted(actor, mounted)`, `getTechniqueAbilityPreference(actor)`, `setTechniqueAbilityPreference(actor, mode)`
-- `computeTrampleDC(rider, steed)`, `getEligibleSteeds(actor, options)`, `getSteedMeleeAttacks(steed)`
-- `SteedPickerApp`
+Once initialized, `game.modules.get("ood-dragon-knight").api` exposes:
+- **Dragon Knight:** `isDragonKnight`, `getFighterLevel`, `getLinkedSteed`, `getLinkedSteedUuid`, `assignSteed`, `clearSteed`, `isMounted`, `setMounted`, `getTechniqueAbilityPreference`, `setTechniqueAbilityPreference`, `computeTrampleDC`, `getEligibleSteeds`, `getSteedMeleeAttacks`, `SteedPickerApp`
+- **College of Epic Poetry (`api.epicPoetry`):** `isEpicPoetryBard`, `getBardLevel`, `getBardInspirationDie`, `getVerseCount`, `setVerseCount`, `incrementVerseCount`, `prepareEpicVersesWidgetContext`, `openOrCreateEpicChronicle`, `appendChronicleVerseEntry`, `composeEpicVerse`, `registerBiRollOutcome`, `getAvailableInspirationalVerses`, `applyInspirationalVerse`, `rollAndExpendBardicInspiration`, `executePoeticEnd`, `getEligiblePoeticEndItems`

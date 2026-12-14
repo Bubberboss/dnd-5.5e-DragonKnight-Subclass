@@ -1,0 +1,140 @@
+{
+  "_id": "EpPoFeatPoetEn14",
+  "_key": "!items!EpPoFeatPoetEn14",
+  "name": "Poetic End",
+  "type": "feat",
+  "img": "icons/magic/holy/saint-glass-portrait-halo.webp",
+  "system": {
+    "description": {
+      "value": "<p>The awe of your peers crowns you a poet of the ages. As a Magic Action, you can end all of your currently ongoing Bardic Inspirations. Each creature that had this inspiration rolls 1d4+1 and can restore a combined number of charges from any trait, feature, or magic item that regains all uses when they take a Long Rest or at dawn equal to the total rolled, excluding the Spellcasting and Mystic Arcanum features. For example, a Paladin who rolled a 3 could restore his or her Paladin's Smite use and two charges of Channel Divinity.</p><p>Once you use this feature, you can't do so again until you finish a number of Long Rests equal to the number of creatures affected by Poetic End plus 1. Poetic End can't restore uses of features that require more than one Long Rest to recover.</p>",
+      "chat": ""
+    },
+    "identifier": "poetic-end",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "240",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "College of Epic Poetry",
+    "prerequisites": {
+      "level": 14,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {
+      "EpPoActPoetEnd01": {
+        "_id": "EpPoActPoetEnd01",
+        "type": "utility",
+        "name": "Poetic End",
+        "img": "icons/magic/holy/saint-glass-portrait-halo.webp",
+        "sort": 0,
+        "activation": {
+          "type": "action",
+          "value": 1,
+          "override": false,
+          "condition": "Magic Action; end all ongoing Bardic Inspirations"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": []
+        },
+        "description": {
+          "chatFlavor": "End all of your ongoing Bardic Inspirations. Each affected creature rolls 1d4+1 to restore Long Rest or dawn recover-all charges (excluding Spellcasting and Mystic Arcanum). Cooldown: N + 1 Long Rests.",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "any",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "",
+            "type": "ally",
+            "special": "All creatures with your ongoing Bardic Inspiration"
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": true,
+          "name": "Charges Restored",
+          "formula": "1d4 + 1"
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "epActivityRole": "ep-poetic-end"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": "EpPoFldFeats0002",
+  "sort": 400000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

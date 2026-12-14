@@ -1,0 +1,136 @@
+{
+  "_id": "EpPoSubclsBard01",
+  "_key": "!items!EpPoSubclsBard01",
+  "name": "College of Epic Poetry",
+  "type": "subclass",
+  "img": "icons/tools/instruments/lute-gold-brown.webp",
+  "system": {
+    "description": {
+      "value": "<p>Bards of the College of Epic Poetry are devoted to the creation of a singular masterpiece in the tradition of epic poets. They spend their early years studying philosophy and the arts, arming themselves with the aesthetic languages to capture the splendor of great deeds. Eventually, they seek out great conflicts and the heroes within, their poetry making the bard an eternal witness to the glorious and dramatic lives of immortals.</p><aside class=\"note\"><h4>Recording Your Poetry</h4><p>When you increase your Verse count, you may also want to write down what happened and why, so that you can enjoy reading it later. You should also consider assigning an epithet to each of your allies. Epithets are short compound titles like \"rosy-cheeked,\" \"strong-willed,\" or \"clear-eyed.\" Epic poets use epithets to emphasize a character's most distinguished qualities.</p></aside><hr /><h3>Subclass Features</h3><ul><li><strong>Level 3:</strong> @UUID[Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatEpicVr03]{Epic Verses} and @UUID[Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatArmPoet3]{Armored Poet}</li><li><strong>Level 6:</strong> @UUID[Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatInspVr06]{Inspirational Verses}</li><li><strong>Level 14:</strong> @UUID[Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatPoetEn14]{Poetic End}</li></ul>",
+      "chat": ""
+    },
+    "identifier": "epic-poetry",
+    "classIdentifier": "bard",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "240",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "spellcasting": {
+      "progression": "none",
+      "ability": "",
+      "preparation": {
+        "formula": ""
+      }
+    },
+    "advancement": {
+      "EpPoAdvTraitMd03": {
+        "_id": "EpPoAdvTraitMd03",
+        "type": "Trait",
+        "level": 3,
+        "name": "Armored Poet (Medium Armor Training)",
+        "hint": "You gain training with Medium armor.",
+        "flags": {},
+        "value": {
+          "chosen": []
+        },
+        "configuration": {
+          "mode": "default",
+          "allowReplacements": false,
+          "grants": [
+            "armor:med"
+          ],
+          "choices": []
+        }
+      },
+      "EpPoAdvGrantLv03": {
+        "_id": "EpPoAdvGrantLv03",
+        "type": "ItemGrant",
+        "level": 3,
+        "name": "College of Epic Poetry Features",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatEpicVr03",
+              "optional": false,
+              "sort": 0
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatArmPoet3",
+              "optional": false,
+              "sort": 1
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      },
+      "EpPoAdvGrantLv06": {
+        "_id": "EpPoAdvGrantLv06",
+        "type": "ItemGrant",
+        "level": 6,
+        "name": "Inspirational Verses",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatInspVr06",
+              "optional": false,
+              "sort": 0
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      },
+      "EpPoAdvGrantLv14": {
+        "_id": "EpPoAdvGrantLv14",
+        "type": "ItemGrant",
+        "level": 14,
+        "name": "Poetic End",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.epic-poetry-items.Item.EpPoFeatPoetEn14",
+              "optional": false,
+              "sort": 0
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      }
+    }
+  },
+  "effects": [],
+  "folder": "EpPoFldSubcls001",
+  "sort": 0,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}
