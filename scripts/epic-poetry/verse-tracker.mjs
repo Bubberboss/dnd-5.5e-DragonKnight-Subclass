@@ -467,6 +467,18 @@ async function resolveJournalByUuid(uuid) {
   return null;
 }
 
+async function waitForJournalByUuid(uuid, { attempts = 10, intervalMs = 50 } = {}) {
+  if (!uuid) return null;
+  for (let i = 0; i < attempts; i += 1) {
+    const found = await resolveJournalByUuid(uuid);
+    if (found) return found;
+    if (i < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+  return null;
+}
+
 async function cacheChronicleUuidOnActor(actor, journalUuid) {
   if (!actor || !journalUuid || actor.isOwner === false) return;
   try {
@@ -594,7 +606,7 @@ export async function openOrCreateEpicChronicle(actor, { renderSheet = true } = 
             return null;
           }
           journal =
-            (await resolveJournalByUuid(relayRes.journalUuid)) ??
+            (await waitForJournalByUuid(relayRes.journalUuid)) ??
             (await resolveChronicleJournal(actor));
           if (!journal && relayRes.journalUuid) {
             await cacheChronicleUuidOnActor(actor, relayRes.journalUuid);

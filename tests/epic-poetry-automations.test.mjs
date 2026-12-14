@@ -37,6 +37,7 @@ import {
   isWithinArmoredPoetRange,
   onEpicVersesPostUseActivity,
   onEpicVersesPreUseActivity,
+  onEpicVersesRenderChatMessageHTML,
   registerBiRollOutcome,
   registerEpicVerses,
   triggerTragedyPromptForActor,
@@ -56,6 +57,7 @@ import {
   onPowerRollAttack,
   onProtectionPreUpdateActor,
   onProtectionUpdateActor,
+  promptInspirationalVersePicker,
   registerInspirationalVerses,
   rollAndExpendBardicInspiration,
 } from "../scripts/epic-poetry/inspirational-verses.mjs";
@@ -465,7 +467,7 @@ test("Epic Poetry Lv 3: Nat 1/Nat 20 detection, Armored Poet <=5 ft waiver vs >5
     // 4. <= 5 ft Armored Poet waives BI even when 0 BI remaining!
     const comedyAct = bard.items.get("itmEpicVerses001").system.activities.get("actComedy0000001");
     assert.equal(
-      onEpicVersesPreUseActivity(comedyAct, { triggerActor: ally1 }),
+      onEpicVersesPreUseActivity(comedyAct, { triggerActor: ally1, targets: [ally1] }),
       undefined,
       "Armored Poet within 5 ft must allow reaction even with 0 BI remaining"
     );
@@ -1447,6 +1449,130 @@ test("Epic Poetry Lv 14 regression: decrementPoeticEndOnLongRest updates both sy
     assert.equal(lr2.becameReady, true);
     assert.equal(poeticEndItem.system.uses.max, "");
     assert.equal(poeticEndItem.system.uses.spent, 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Epic Poetry second-audit regression: single BI Irony button, valid picker HTML, null criticalSuccess, confirm fallback, target check, and persistent used flags", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    registerEpicPoetrySocket();
+    registerEpicVerses();
+    registerInspirationalVerses();
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENABLE_REACTION_PROMPTS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.AUTO_ARMORED_POET_RANGE_CHECK, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENFORCE_VERSE_THRESHOLDS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.PROMPT_POETRY_CHRONICLE, { default: false });
+
+    const bard = env.addActor(
+      makeBard({ id: "aud2Bard00000001", level: 6, cha: 16, biMax: 3, biSpent: 0, verseCount: 65 })
+    );
+    const ally = env.addActor(makeAlly({ id: "aud2Ally00000001", name: "Iason" }));
+    const foe = env.addActor(makeAlly({ id: "aud2Foe000000001", name: "Harpy", isOwner: true }));
+
+    // 1. rollAndExpendBardicInspiration does NOT whisper a duplicate reaction-prompt card
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "power" });
+    const countBefore = env.messages.length;
+    env.Roll.queueResult(6);
+    const biRes = await rollAndExpendBardicInspiration(ally);
+    assert.equal(biRes.ok, true);
+    const addedCards = env.messages.slice(countBefore);
+    assert.equal(
+      addedCards.length,
+      1,
+      "Rolling BI must post only the single bi-roll card (no duplicate whispered reaction-prompt)"
+    );
+    assert.equal(addedCards[0].flags[MODULE_ID][EP_FLAGS.CHAT_CARD].type, "bi-roll");
+    assert.ok(addedCards[0].content.includes("compose-irony-from-bi"));
+
+    // Respects enableReactionPrompts: false on bi-roll card
+    env.game.settings.set(MODULE_ID, EP_SETTINGS.ENABLE_REACTION_PROMPTS, false);
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "agility" });
+    env.Roll.queueResult(4);
+    const biResNoPrompt = await rollAndExpendBardicInspiration(ally);
+    assert.equal(biResNoPrompt.message.content.includes("compose-irony-from-bi"), false);
+    env.game.settings.set(MODULE_ID, EP_SETTINGS.ENABLE_REACTION_PROMPTS, true);
+
+    // 2. Inspirational Verse picker emits NO nested <label> inside <label>
+    let capturedContent = "";
+    env.DialogV2.nextResult = "cancel";
+    const origWait = env.DialogV2.wait;
+    env.DialogV2.wait = async (cfg) => {
+      capturedContent = cfg.content ?? "";
+      return origWait(cfg);
+    };
+    await promptInspirationalVersePicker(bard, ally);
+    env.DialogV2.wait = origWait;
+    assert.equal(
+      /<label\b[^>]*>(?:(?!<\/label>).)*<label\b/is.test(capturedContent),
+      false,
+      "Picker markup must not nest <label> inside <label>"
+    );
+
+    // 3. onPowerPreRollAttack treats criticalSuccess: null or "" as 19 (never 0!)
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "power" });
+    const nullCritCfg = {
+      subject: { actor: ally, actionType: "mwak", item: { type: "weapon", name: "Spear" } },
+      rolls: [{ options: { criticalSuccess: null } }],
+    };
+    onPowerPreRollAttack(nullCritCfg);
+    assert.equal(nullCritCfg.rolls[0].options.criticalSuccess, 19);
+
+    const emptyCritCfg = {
+      subject: { actor: ally, actionType: "mwak", item: { type: "weapon", name: "Spear" } },
+      rolls: [{ options: { criticalSuccess: "" } }],
+    };
+    onPowerPreRollAttack(emptyCritCfg);
+    assert.equal(emptyCritCfg.rolls[0].options.criticalSuccess, 19);
+
+    // 4. Comedy preUseActivity rejects triggerActor-only with zero targets (only Tragedy falls back)
+    const comedyAct = bard.items.get("itmEpicVerses001").system.activities.get("actComedy0000001");
+    assert.equal(
+      onEpicVersesPreUseActivity(comedyAct, { triggerActor: foe }),
+      false,
+      "Comedy must require real targets even if triggerActor is provided"
+    );
+
+    // 5. Missing DialogV2.confirm falls back to spending 1 BI (does not silently cancel)
+    const savedConfirm = env.DialogV2.confirm;
+    env.DialogV2.confirm = undefined;
+    const noDialogRes = await composeEpicVerse({
+      bardActor: bard,
+      kind: "comedy",
+      targets: [foe],
+    });
+    env.DialogV2.confirm = savedConfirm;
+    assert.equal(noDialogRes.ok, true, "Unavailable DialogV2.confirm must fall back to normal 1-BI cost");
+    assert.equal(noDialogRes.within5Ft, false);
+
+    // 6. Reaction Prompt compose-verse persists used=true and disables button on re-render
+    env.game.user.targets.add({ actor: foe });
+    const promptMsg = await env.ChatMessage.create({
+      content: `<button type="button" data-ood-ep-action="compose-verse" data-kind="comedy">Compose</button>`,
+      flags: {
+        [MODULE_ID]: {
+          [EP_FLAGS.CHAT_CARD]: {
+            type: "reaction-prompt",
+            kind: "comedy",
+            bardUuid: bard.uuid,
+            within5Ft: true,
+          },
+        },
+      },
+    });
+    const cardRoot = new MockElement("div");
+    const composeBtn = new MockElement("button", { "data-ood-ep-action": "compose-verse" });
+    cardRoot.appendChild(composeBtn);
+    onEpicVersesRenderChatMessageHTML(promptMsg, cardRoot);
+    await composeBtn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
+    assert.equal(promptMsg.flags[MODULE_ID][EP_FLAGS.CHAT_CARD].used, true);
+
+    const reloadedRoot = new MockElement("div");
+    const reloadedBtn = new MockElement("button", { "data-ood-ep-action": "compose-verse" });
+    reloadedRoot.appendChild(reloadedBtn);
+    onEpicVersesRenderChatMessageHTML(promptMsg, reloadedRoot);
+    assert.equal(reloadedBtn.disabled, true, "Used Reaction Prompt button must stay disabled after reload");
   } finally {
     env.cleanup();
   }

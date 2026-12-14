@@ -27,6 +27,7 @@ import {
   applyEffectToActor,
   grantTempHpOrHeal,
   removeEffectsFromActor,
+  updateChatCardFlag,
 } from "./socket.mjs";
 import {
   incrementVerseCount,
@@ -118,7 +119,7 @@ function resolveUuidSync(uuid) {
     const fn = globalThis.foundry?.utils?.fromUuidSync ?? globalThis.fromUuidSync;
     if (typeof fn === "function") {
       const doc = fn(trimmed);
-      if (doc) return doc;
+      if (doc) return doc.actor ?? doc;
     }
   } catch {
     // Fall through to actor collection lookup.
@@ -637,7 +638,7 @@ function getDialogV2() {
 
 async function promptArmoredPoetManualCheck(kind) {
   const DialogV2 = getDialogV2();
-  if (!DialogV2 || typeof DialogV2.confirm !== "function") return null;
+  if (!DialogV2 || typeof DialogV2.confirm !== "function") return false;
 
   const title = epLocalize(KIND_TO_LABEL_KEY[kind] ?? "OOD_EP.Tracker.Title");
   const prompt = epLocalize("OOD_EP.Chat.ArmoredPoetManualCheck");
@@ -1034,17 +1035,12 @@ export function onEpicVersesPreUseActivity(activity, usageConfig) {
 
   const hasExplicitTargets =
     Array.isArray(usageConfig?.targets) && usageConfig.targets.length > 0;
-  const hasTriggerActor = Boolean(usageConfig?.triggerActor);
   const hasUserTargets = iterateCollection(globalThis.game?.user?.targets).length > 0;
-  const hasTragedyCachedTrigger =
-    kind === "tragedy" && Boolean(getRecentTrigger("tragedy")?.triggerActor);
+  const hasTragedyTrigger =
+    kind === "tragedy" &&
+    Boolean(usageConfig?.triggerActor ?? getRecentTrigger("tragedy")?.triggerActor);
 
-  if (
-    !hasExplicitTargets &&
-    !hasTriggerActor &&
-    !hasUserTargets &&
-    !hasTragedyCachedTrigger
-  ) {
+  if (!hasExplicitTargets && !hasUserTargets && !hasTragedyTrigger) {
     globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
     return false;
   }
@@ -1509,6 +1505,10 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
   const buttons = root.querySelectorAll('[data-ood-ep-action="compose-verse"]');
 
   for (const button of buttons) {
+    if (cardFlags.used === true) {
+      button.disabled = true;
+    }
+
     if (button.dataset?.oodEpBound === "true") continue;
     if (button.dataset) {
       button.dataset.oodEpBound = "true";
@@ -1517,6 +1517,10 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
     button.addEventListener("click", async (event) => {
       event?.preventDefault?.();
       event?.stopPropagation?.();
+      if (readModuleFlag(message, EP_FLAGS.CHAT_CARD)?.used === true) {
+        button.disabled = true;
+        return;
+      }
 
       const kind = button.dataset?.kind ?? cardFlags.kind;
       const bardUuid = button.dataset?.bardUuid ?? cardFlags.bardUuid;
@@ -1548,6 +1552,14 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
         });
         if (!result?.ok) {
           button.disabled = false;
+        } else if (message) {
+          const msgId = message.id ?? message._id;
+          const flagUpdate = { [`flags.${MODULE_ID}.${EP_FLAGS.CHAT_CARD}.used`]: true };
+          if (message.isOwner !== false && typeof message.update === "function") {
+            await message.update(flagUpdate);
+          } else if (msgId) {
+            await updateChatCardFlag({ messageId: msgId, updates: flagUpdate });
+          }
         }
       } catch (err) {
         button.disabled = false;

@@ -81,13 +81,18 @@ function resolveUuidSync(uuid) {
     const fn = globalThis.foundry?.utils?.fromUuidSync ?? globalThis.fromUuidSync;
     if (typeof fn === "function") {
       const doc = fn(trimmed);
-      if (doc) return doc;
+      if (doc) return doc.actor ?? doc;
     }
   } catch {
     // Fallback to game.actors below.
   }
   for (const actor of iterateCollection(globalThis.game?.actors)) {
     if (actor?.uuid === trimmed) return actor;
+  }
+  for (const token of iterateCollection(globalThis.canvas?.tokens?.placeables)) {
+    if (token?.actor?.uuid === trimmed || token?.document?.uuid === trimmed) {
+      return token.actor ?? token.document?.actor ?? null;
+    }
   }
   return null;
 }
@@ -508,14 +513,16 @@ export async function promptInspirationalVersePicker(bardActor, targetActor) {
            </div>`
         : "";
       return [
-        `<label class="ood-ep-picker-option ${v.unlocked ? "is-unlocked" : "is-locked"}">`,
-        `  <input type="radio" name="verseKey" value="${escapeHtml(v.key)}" ${checked} ${disabled} />`,
+        `<div class="ood-ep-picker-option ${v.unlocked ? "is-unlocked" : "is-locked"}">`,
+        `  <input type="radio" id="ood-ep-verse-${escapeHtml(v.key)}" name="verseKey" value="${escapeHtml(v.key)}" ${checked} ${disabled} />`,
         `  <div class="ood-ep-picker-info">`,
-        `    <div class="ood-ep-picker-row"><strong>${escapeHtml(v.label)}</strong><span class="ood-ep-picker-badge">${escapeHtml(badge)}</span></div>`,
-        `    <div class="ood-ep-picker-summary">${escapeHtml(v.summary)}</div>`,
+        `    <label for="ood-ep-verse-${escapeHtml(v.key)}">`,
+        `      <div class="ood-ep-picker-row"><strong>${escapeHtml(v.label)}</strong><span class="ood-ep-picker-badge">${escapeHtml(badge)}</span></div>`,
+        `      <div class="ood-ep-picker-summary">${escapeHtml(v.summary)}</div>`,
+        `    </label>`,
         vigorSelect,
         `  </div>`,
-        `</label>`,
+        `</div>`,
       ].join("\n");
     })
     .join("\n");
@@ -533,6 +540,18 @@ export async function promptInspirationalVersePicker(bardActor, targetActor) {
   const result = await DialogV2.wait({
     window: { title: epLocalize("OOD_EP.Picker.Title") },
     content,
+    render: (_event, dialog) => {
+      const root = dialog?.element ?? dialog ?? null;
+      const dmgSelect = root?.querySelector?.('select[name="damageType"]');
+      const vigorRadio = root?.querySelector?.('input[name="verseKey"][value="vigor"]');
+      if (dmgSelect && vigorRadio && !vigorRadio.disabled) {
+        for (const evt of ["focus", "change"]) {
+          dmgSelect.addEventListener(evt, () => {
+            vigorRadio.checked = true;
+          });
+        }
+      }
+    },
     buttons: [
       {
         action: "confirm",
@@ -711,19 +730,23 @@ export async function rollAndExpendBardicInspiration(targetActor) {
     matchFlagKey: EP_FLAGS.INSPIRATION,
   });
 
-  // Notify Epic Verses Irony watcher via module API and Hook (avoid hard cycle).
+  // Notify Epic Verses Irony watcher via module API and Hook (cache-only; the BI roll card
+  // below already provides the single 1-click Irony button without whispering a duplicate card).
   const biOutcome = {
     allyActor: targetActor,
     biRollTotal: total,
     bardUuid: data.bardUuid ?? null,
     verseKey: data.verseKey,
+    postPrompt: false,
   };
   globalThis.game?.modules?.get?.(MODULE_ID)?.api?.registerBiRollOutcome?.(biOutcome);
   globalThis.Hooks?.callAll?.("oodEpBiRolled", biOutcome);
 
   const verseDef = INSPIRATIONAL_VERSES.find((v) => v.key === data.verseKey);
   const verseLabel = verseDef ? epLocalize(verseDef.labelKey) : String(data.verseKey ?? "");
-  const actionsHtml = data.bardUuid
+  const showIronyBtn =
+    Boolean(data.bardUuid) && getEpSetting(EP_SETTINGS.ENABLE_REACTION_PROMPTS, true);
+  const actionsHtml = showIronyBtn
     ? `<button type="button" class="ood-ep-chat-btn" data-ood-ep-action="${CHAT_ACTIONS.COMPOSE_IRONY_FROM_BI}"><i class="fa-solid fa-masks-theater" aria-hidden="true"></i> ${escapeHtml(epLocalize("OOD_EP.Chat.IronyTriggerBtn", { penalty: total }))}</button>`
     : "";
 
@@ -820,8 +843,10 @@ export function onPowerPreRollAttack(config) {
   config.rolls ??= [{}];
   config.rolls[0] ??= {};
   config.rolls[0].options ??= {};
-  const curr = Number(config.rolls[0].options.criticalSuccess);
-  config.rolls[0].options.criticalSuccess = Number.isFinite(curr) ? Math.min(curr, 19) : 19;
+  const rawCurr = config.rolls[0].options.criticalSuccess;
+  const curr = rawCurr != null && String(rawCurr).trim() !== "" ? Number(rawCurr) : NaN;
+  config.rolls[0].options.criticalSuccess =
+    Number.isFinite(curr) && curr > 0 ? Math.min(curr, 19) : 19;
 }
 
 /**
@@ -1192,22 +1217,37 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
       continue;
     }
 
-    if (action === CHAT_ACTIONS.POWER_REROLL && cardFlags.used === true) {
+    if (cardFlags.used === true) {
       button.disabled = true;
     }
 
     if (button.dataset?.oodEpBound === "true") continue;
     if (button.dataset) button.dataset.oodEpBound = "true";
 
+    const persistCardUsed = async () => {
+      if (!message) return;
+      const flagUpdate = { [`flags.${MODULE_ID}.${EP_FLAGS.CHAT_CARD}.used`]: true };
+      if (message.isOwner !== false && typeof message.update === "function") {
+        await message.update(flagUpdate);
+      } else if (message.id ?? message._id) {
+        await updateChatCardFlag({ messageId: message.id ?? message._id, updates: flagUpdate });
+      }
+    };
+
     button.addEventListener("click", async (event) => {
       event?.preventDefault?.();
       event?.stopPropagation?.();
+      if (readFlag(message, EP_FLAGS.CHAT_CARD)?.used === true) {
+        button.disabled = true;
+        return;
+      }
       if (action === CHAT_ACTIONS.ROLL_EXPEND_BI) {
         const target = resolveUuidSync(cardFlags.targetActorUuid);
         if (!target || (target.isOwner === false && !globalThis.game?.user?.isGM)) return;
         button.disabled = true;
         const res = await rollAndExpendBardicInspiration(target);
         if (!res?.ok) button.disabled = false;
+        else await persistCardUsed();
       } else if (action === CHAT_ACTIONS.POWER_REROLL) {
         await handlePowerAdvantageReroll(message, button);
       } else if (action === CHAT_ACTIONS.COMPOSE_IRONY_FROM_BI) {
@@ -1234,6 +1274,7 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
               penalty: cardFlags.biRollTotal,
             });
           }
+          if (res?.ok) await persistCardUsed();
         } finally {
           if (!res?.ok) button.disabled = false;
         }

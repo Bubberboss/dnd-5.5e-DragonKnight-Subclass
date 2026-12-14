@@ -478,6 +478,43 @@ test("Epic Poetry Tracker regression: GM-relayed Chronicle creation, concurrent 
     const obsResult = await openOrCreateEpicChronicle(observerBard, { renderSheet: true });
     assert.equal(obsResult, null);
     assert.equal(env.journal.size, 2, "Observer must not create orphan journal");
+
+    // 5. Delayed document sync after GM relay (custom socket response arrives before game.journal sync)
+    env.JournalEntry.canUserCreate = () => false;
+    const delayedBard = env.addActor(
+      makeEpicPoetryBard({ id: "chronDelayBard01", name: "Calliope" })
+    );
+    const origEmit = env.game.socket.emit.bind(env.game.socket);
+    env.game.socket.emit = (ch, msg) => {
+      if (msg?.kind === "ep-request" && msg.action === "createChronicleJournal" && msg.payload.actorUuid === delayedBard.uuid) {
+        const delayedId = "jrnDelayedSync01";
+        const delayedUuid = `JournalEntry.${delayedId}`;
+        // Reply immediately, then populate game.journal 60ms later (simulating core broadcast lag)
+        setTimeout(() => {
+          origCreate({
+            _id: delayedId,
+            name: msg.payload.title,
+            flags: { [MODULE_ID]: { chronicleActorUuid: msg.payload.actorUuid } },
+            pages: msg.payload.pages,
+          });
+        }, 60);
+        origEmit(ch, {
+          kind: "ep-response",
+          requestId: msg.requestId,
+          targetUserId: msg.senderId,
+          result: { ok: true, journalUuid: delayedUuid, journalId: delayedId },
+        });
+        return;
+      }
+      origEmit(ch, msg);
+    };
+    const appendDelayed = await appendChronicleVerseEntry(delayedBard, {
+      verseNumber: 3,
+      verseType: "comedy",
+      note: "Survived broadcast lag!",
+    });
+    assert.equal(appendDelayed.ok, true, "Must wait for delayed Foundry journal sync and append stanza");
+    assert.ok(appendDelayed.page.text.content.includes("Survived broadcast lag!"));
   } finally {
     env.cleanup();
   }

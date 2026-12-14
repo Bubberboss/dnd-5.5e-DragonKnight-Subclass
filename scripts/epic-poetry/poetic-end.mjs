@@ -417,11 +417,12 @@ async function handlePoeticEndAllocationDialog(ctx = {}) {
     window: { title: epLocalize("OOD_EP.PoeticEnd.Title") },
     content,
     render: (_event, dialog) => {
-      const root = dialog?.element ?? null;
+      const root = dialog?.element ?? dialog ?? null;
       if (!root || typeof root.querySelectorAll !== "function") return;
       for (const btn of root.querySelectorAll("button[data-step]")) {
         btn.addEventListener("click", (ev) => {
           ev?.preventDefault?.();
+          ev?.stopPropagation?.();
           const key = btn.dataset?.allocKey ?? btn.getAttribute?.("data-alloc-key");
           const delta = Number(btn.dataset?.step ?? btn.getAttribute?.("data-step") ?? 0);
           const entry = eligibleItems.find((e) => buildAllocationKey(e) === key);
