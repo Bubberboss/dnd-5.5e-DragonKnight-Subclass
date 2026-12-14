@@ -1,6 +1,6 @@
 {
   "name": "ood-dragon-knight",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Foundry VTT v14 module adding the Odyssey of the Dragonlords Dragon Knight (Fighter) and College of Epic Poetry (Bard) subclasses for dnd5e.",
   "type": "module",
   "private": true,
