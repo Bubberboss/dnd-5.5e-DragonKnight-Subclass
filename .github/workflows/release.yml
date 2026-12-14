@@ -37,6 +37,8 @@ jobs:
             scripts \
             packs/dragon-knight-items \
             packs/dragon-knight-actors \
+            packs/epic-poetry-items \
+            packs/epic-poetry-journals \
             -x 'packs/*/LOCK' 'packs/*/LOG' 'packs/*/LOG.old'
 
       - name: Create GitHub Release with module.json and module.zip
@@ -45,15 +47,14 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           gh release create "$TAG" module.json module.zip \
-            --title "${TAG} — Dragon Knight Subclass (Foundry v14 / dnd5e 2024)" \
-            --notes "## Odyssey of the Dragonlords: Dragon Knight (${TAG})
+            --title "${TAG} — Odyssey of the Dragonlords: Subclasses (Foundry v14 / dnd5e 2024)" \
+            --notes "## Odyssey of the Dragonlords: Subclasses (${TAG})
 
-          Foundry VTT **v14** / \`dnd5e\` **6.x (2024 ruleset)** module implementing the **Dragon Knight** Fighter subclass and dynamic **Tamed Steed** system.
+          Foundry VTT **v14** / \`dnd5e\` **6.x (2024 ruleset)** module implementing the **Dragon Knight** (Fighter) and **College of Epic Poetry** (Bard) subclasses.
 
           ### Included Content
-          - **Compendium Packs:** \`Dragon Knight\` Fighter subclass (Level 3, 7, 10, 15, 18 advancements), all 7 core subclass features, all 7 **Mounted Techniques**, and the **Young Zephyr Drake** NPC Actor.
-          - **Tamed Steed Linking & UI:** Character Sheet v2 Tamed Steed panel, drag-and-drop assignment, ApplicationV2 Steed Picker (strict Owner permission filtering + homebrew mount toggle), and live \`@steed.*\` / \`@dragonKnight.*\` roll data.
-          - **Player-Permission Automations:** Trample follow-up melee attack button/picker, Bonded Steed Long Rest Temp HP, Restoring Your Tamed Steed (1 HP + Unconscious -> 1-minute recovery), Subjugation eligibility validator, Knight of the Saddle Initiative bonus & technique regain, Mastery Short Rest recovery, and Second Wind restoration activities.
+          - **Dragon Knight (Fighter):** Compendium packs with the \`Dragon Knight\` subclass (Levels 3, 7, 10, 15, 18), all 7 core features, all 7 **Mounted Techniques**, the **Young Zephyr Drake** NPC Actor, Character Sheet v2 Tamed Steed panel, and player-permission automations.
+          - **College of Epic Poetry (Bard):** Compendium packs with the \`College of Epic Poetry\` subclass (Levels 3, 6, 14), Epic Verses, Armored Poet, Inspirational Verses, Poetic End, Epic Poetry Reference Journal, Epic Verses tracker widget, Inspiration picker, Poetic End restoration dialog, and Poetry Chronicle.
 
           ### Installation (Manifest URL)
           \`\`\`

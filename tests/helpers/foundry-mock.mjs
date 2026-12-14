@@ -186,10 +186,11 @@ export class MockElement {
     this.parentElement = null;
     this.listeners = new Map();
     this.classList = new MockClassList();
+    const parseBoolAttr = (v) => (v === "" ? true : Boolean(v));
     this.value = attrs.value ?? "";
-    this.checked = Boolean(attrs.checked ?? false);
-    this.disabled = Boolean(attrs.disabled ?? false);
-    this.hidden = Boolean(attrs.hidden ?? false);
+    this.checked = parseBoolAttr(attrs.checked ?? false);
+    this.disabled = parseBoolAttr(attrs.disabled ?? false);
+    this.hidden = parseBoolAttr(attrs.hidden ?? false);
     this.style = {};
     this.innerHTML = "";
     this.textContent = "";
@@ -384,6 +385,10 @@ export class MockElement {
   insertAdjacentHTML(_pos, html) {
     this.innerHTML += html;
   }
+
+  focus() {}
+
+  select() {}
 }
 
 /* -------------------------------------------------------------------------- */
@@ -601,6 +606,7 @@ export class MockActor {
     this.type = data.type ?? "character";
     this.img = data.img ?? "icons/svg/mystery-man.svg";
     this.isOwner = data.isOwner ?? true;
+    this.ownership = deepClone(data.ownership ?? {});
     this.pack = data.pack ?? null;
     this.inCompendium = Boolean(data.inCompendium ?? data.pack);
     this._customUuid = data.uuid ?? null;
@@ -643,6 +649,16 @@ export class MockActor {
         return this.sheet;
       },
     };
+  }
+
+  testUserPermission(user, level = 3) {
+    if (!user) return false;
+    if (user.isGM) return true;
+    const req = level === "OWNER" ? 3 : Number(level) || 3;
+    const explicit = this.ownership?.[user.id] ?? this.ownership?.default;
+    if (explicit !== undefined) return Number(explicit) >= req;
+    if (user.id && globalThis.game?.user?.id === user.id) return Boolean(this.isOwner);
+    return false;
   }
 
   get uuid() {
@@ -874,6 +890,144 @@ export class MockChatMessage {
   }
 }
 
+export class MockJournalEntryPage {
+  constructor(data = {}, parent = null) {
+    this.documentName = "JournalEntryPage";
+    this.id = data._id ?? data.id ?? nextId("jrp0");
+    this._id = this.id;
+    this.name = data.name ?? "Page";
+    this.type = data.type ?? "text";
+    this.sort = data.sort ?? 100000;
+    this.text = deepClone(data.text ?? { format: 1, content: "" });
+    this.flags = deepClone(data.flags ?? {});
+    this.parent = parent;
+  }
+
+  get isOwner() {
+    return this.parent ? this.parent.isOwner : true;
+  }
+
+  async update(changes = {}) {
+    assertCanMutate(this, "update");
+    for (const [k, v] of Object.entries(changes)) {
+      setProperty(this, k, deepClone(v));
+    }
+    return this;
+  }
+}
+
+export class MockJournalEntry {
+  constructor(data = {}) {
+    this.documentName = "JournalEntry";
+    this.id = data._id ?? data.id ?? nextId("jrn0");
+    this._id = this.id;
+    this.name = data.name ?? "Journal";
+    this.ownership = deepClone(data.ownership ?? {});
+    this.flags = deepClone(data.flags ?? {});
+    this.isOwner = data.isOwner ?? true;
+    this.pages = new MockCollection();
+    for (const pageData of data.pages ?? []) {
+      const page =
+        pageData instanceof MockJournalEntryPage
+          ? pageData
+          : new MockJournalEntryPage(pageData, this);
+      page.parent = this;
+      this.pages.set(page.id, page);
+    }
+    this.renderCount = 0;
+    this.sheet = {
+      rendered: false,
+      render: (...args) => {
+        this.renderCount++;
+        this.sheet.rendered = true;
+        this.sheet.lastRenderArgs = args;
+        return this.sheet;
+      },
+    };
+  }
+
+  get uuid() {
+    return `JournalEntry.${this.id}`;
+  }
+
+  getFlag(scope, key) {
+    return this.flags?.[scope]?.[key];
+  }
+
+  async setFlag(scope, key, value) {
+    assertCanMutate(this, "setFlag");
+    this.flags[scope] ??= {};
+    this.flags[scope][key] = deepClone(value);
+    return this;
+  }
+
+  async createEmbeddedDocuments(type, dataArray = []) {
+    assertCanMutate(this, `createEmbeddedDocuments(${type})`);
+    const created = [];
+    if (type === "JournalEntryPage") {
+      for (const d of dataArray) {
+        const page = new MockJournalEntryPage(d, this);
+        this.pages.set(page.id, page);
+        created.push(page);
+      }
+    }
+    return created;
+  }
+}
+
+const VOID_HTML_TAGS = new Set(["input", "br", "hr", "img", "meta", "link"]);
+
+function parseMockHtmlElement(html) {
+  const tokens = String(html ?? "").match(/<[^>]+>|[^<]+/g) ?? [];
+  const root = new MockElement("div");
+  const stack = [root];
+
+  for (const token of tokens) {
+    if (!token.startsWith("<")) {
+      const text = token.trim();
+      if (text && stack.length > 0) {
+        const curr = stack[stack.length - 1];
+        curr.textContent = curr.textContent ? `${curr.textContent} ${text}` : text;
+      }
+      continue;
+    }
+    if (token.startsWith("<!--")) continue;
+
+    const closeMatch = token.match(/^<\/([a-zA-Z0-9_-]+)/);
+    if (closeMatch) {
+      const closeTag = closeMatch[1].toUpperCase();
+      for (let i = stack.length - 1; i >= 1; i--) {
+        if (stack[i].tagName === closeTag) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+
+    const openMatch = token.match(/^<([a-zA-Z0-9_-]+)([\s\S]*?)(\/?)>$/);
+    if (!openMatch) continue;
+    const tag = openMatch[1].toLowerCase();
+    const attrStr = openMatch[2] ?? "";
+    const selfClose = Boolean(openMatch[3]) || VOID_HTML_TAGS.has(tag);
+
+    const attrs = {};
+    const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+    for (const m of attrStr.matchAll(attrRe)) {
+      const name = m[1];
+      const val = m[2] ?? m[3] ?? m[4] ?? "";
+      attrs[name] = val;
+    }
+    const el = new MockElement(tag, attrs);
+    stack[stack.length - 1].appendChild(el);
+    if (!selfClose) {
+      stack.push(el);
+    }
+  }
+
+  return root.children[0] ?? null;
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Mock ApplicationV2 & HandlebarsApplicationMixin                           */
 /* -------------------------------------------------------------------------- */
@@ -943,14 +1097,36 @@ export function createFoundryEnvironment({
     : {};
 
   const actors = new MockCollection();
+  const journal = new MockCollection();
+  const users = new MockCollection();
+  Object.defineProperty(users, "activeGM", {
+    get() {
+      return users.find((u) => Boolean(u?.isGM && u?.active)) ?? null;
+    },
+  });
+  const currentUser = {
+    id: userId,
+    isGM,
+    active: true,
+    targets: new Set(),
+  };
+  users.set(userId, currentUser);
+
   const compendiumActors = new Map();
   const tokenActors = new Map();
+  const tokenPlaceables = [];
   const messages = [];
   const notifications = { info: [], warn: [], error: [] };
   const hookListeners = new Map();
   const dialogWaitQueue = [];
+  const rollResultQueue = [];
   const renderedTemplates = [];
   const appInstances = new Map();
+
+  const registeredSettings = new Map();
+  const settingValues = new Map();
+  const socketListeners = new Map();
+  const socketEmitted = [];
 
   // Fresh Actor subclass per test environment so prototype wrappers can be tested cleanly
   class EnvActor extends MockActor {}
@@ -983,6 +1159,10 @@ export function createFoundryEnvironment({
         return actor.items.get(parts[2]) ?? null;
       }
       return null;
+    }
+    if (uuid.startsWith("JournalEntry.")) {
+      const id = uuid.slice("JournalEntry.".length);
+      return journal.get(id) ?? null;
     }
     if (uuid.startsWith("ChatMessage.")) {
       const id = uuid.slice("ChatMessage.".length);
@@ -1120,13 +1300,162 @@ export function createFoundryEnvironment({
     }
   };
 
-  const game = {
-    user: {
-      id: userId,
-      isGM,
-      targets: new Set(),
+  const JournalEntry = class extends MockJournalEntry {
+    static async create(data = {}) {
+      const entry = new MockJournalEntry({
+        ...data,
+        isOwner: true,
+      });
+      journal.set(entry.id, entry);
+      return entry;
+    }
+  };
+
+  class MockRoll {
+    static queueResult(val) {
+      rollResultQueue.push(val);
+    }
+    constructor(formula = "1d20", data = {}, options = {}) {
+      this.formula = String(formula);
+      this.data = data;
+      this.options = options;
+      this.total = null;
+      this.terms = [];
+      this.dice = [];
+    }
+    async evaluate() {
+      if (rollResultQueue.length > 0) {
+        const queued = rollResultQueue.shift();
+        if (typeof queued === "number") {
+          this.total = queued;
+          const m = /(\d+)d(\d+)/i.exec(this.formula);
+          const faces = m ? Number(m[2]) : 20;
+          const term = { faces, results: [{ result: queued, active: true }] };
+          this.terms = [term];
+          this.dice = [term];
+          return this;
+        }
+        if (queued && typeof queued === "object") {
+          Object.assign(this, queued);
+          if (!this.dice?.length && Array.isArray(this.terms)) this.dice = this.terms;
+          return this;
+        }
+      }
+      const m = /^(\d+)d(\d+)(?:min(\d+))?(?:\s*([+-])\s*(\d+))?$/i.exec(
+        this.formula.trim()
+      );
+      if (!m) {
+        this.total = 3;
+        return this;
+      }
+      const count = Math.max(1, Number(m[1]) || 1);
+      const faces = Math.max(2, Number(m[2]) || 6);
+      const minVal = m[3] ? Number(m[3]) : 1;
+      const sign = m[4] === "-" ? -1 : 1;
+      const bonus = m[5] ? sign * Number(m[5]) : 0;
+      const mid = Math.max(minVal, Math.ceil((faces + 1) / 2));
+      const results = [];
+      let sum = bonus;
+      for (let i = 0; i < count; i++) {
+        results.push({ result: mid, active: true });
+        sum += mid;
+      }
+      const term = { faces, results };
+      this.terms = [term];
+      this.dice = [term];
+      this.total = sum;
+      return this;
+    }
+  }
+
+  const settings = {
+    _registered: registeredSettings,
+    _values: settingValues,
+    register(namespace, key, config = {}) {
+      const fullKey = `${namespace}.${key}`;
+      registeredSettings.set(fullKey, { namespace, key, ...config });
+      if (!settingValues.has(fullKey) && "default" in config) {
+        settingValues.set(fullKey, config.default);
+      }
     },
+    get(namespace, key) {
+      const fullKey = `${namespace}.${key}`;
+      if (settingValues.has(fullKey)) return settingValues.get(fullKey);
+      return registeredSettings.get(fullKey)?.default;
+    },
+    async set(namespace, key, value) {
+      const fullKey = `${namespace}.${key}`;
+      settingValues.set(fullKey, value);
+      const cfg = registeredSettings.get(fullKey);
+      if (typeof cfg?.onChange === "function") {
+        await cfg.onChange(value);
+      }
+      return value;
+    },
+  };
+
+  const socket = {
+    emitted: socketEmitted,
+    _listeners: socketListeners,
+    on(channel, fn) {
+      if (!socketListeners.has(channel)) socketListeners.set(channel, []);
+      socketListeners.get(channel).push(fn);
+    },
+    off(channel, fn) {
+      const list = socketListeners.get(channel);
+      if (!list) return;
+      socketListeners.set(
+        channel,
+        list.filter((f) => f !== fn)
+      );
+    },
+    emit(channel, payload) {
+      socketEmitted.push({ channel, payload });
+      const list = [...(socketListeners.get(channel) ?? [])];
+      for (const fn of list) {
+        fn(payload);
+      }
+    },
+  };
+
+  const canvas = {
+    scene: { grid: { size: 100 } },
+    grid: {
+      size: 100,
+      measurePath(points = []) {
+        if (!Array.isArray(points) || points.length < 2) return { distance: 0 };
+        const [a, b] = points;
+        const dx = Math.abs((b?.x ?? 0) - (a?.x ?? 0));
+        const dy = Math.abs((b?.y ?? 0) - (a?.y ?? 0));
+        const gridSize = canvas.scene?.grid?.size || 100;
+        const squares = Math.max(dx, dy) / gridSize;
+        return { distance: Math.round(squares) * 5 };
+      },
+    },
+    tokens: {
+      placeables: tokenPlaceables,
+      get(id) {
+        return tokenPlaceables.find((t) => t.id === id || t.document?.id === id) ?? null;
+      },
+    },
+  };
+
+  const CONST_MOCK = {
+    DOCUMENT_OWNERSHIP_LEVELS: {
+      NONE: 0,
+      LIMITED: 1,
+      OBSERVER: 2,
+      OWNER: 3,
+    },
+  };
+
+  const game = {
+    user: currentUser,
+    users,
     actors,
+    journal,
+    settings,
+    socket,
     i18n,
     modules,
     system: { id: "dnd5e", version: "6.1.2" },
@@ -1150,6 +1479,14 @@ export function createFoundryEnvironment({
       expandObject,
       fromUuidSync: uuidLookupSync,
       fromUuid: uuidLookupAsync,
+      randomID(length = 16) {
+        const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        let out = "";
+        for (let i = 0; i < length; i++) {
+          out += chars[Math.floor(Math.random() * chars.length)];
+        }
+        return out;
+      },
     },
     applications: {
       instances: appInstances,
@@ -1159,6 +1496,7 @@ export function createFoundryEnvironment({
         DialogV2,
       },
       handlebars: {
+        loadTemplates: async () => [],
         renderTemplate: async (templatePath, data) => {
           renderedTemplates.push({ templatePath, data });
           return `<div data-rendered-template="${templatePath}"></div>`;
@@ -1215,6 +1553,14 @@ export function createFoundryEnvironment({
           get: () => _html,
           set: (val) => {
             _html = String(val ?? "");
+            if (_html.includes("data-ood-ep-widget")) {
+              const parsed = parseMockHtmlElement(_html);
+              if (parsed) {
+                parsed.innerHTML = _html;
+                content.firstElementChild = parsed;
+                return;
+              }
+            }
             // Parse outermost tag + data-ood-dk-widget marker for testing injection & idempotency
             const child = new MockElement("section", {
               class: "ood-dk-steed-panel",
@@ -1237,7 +1583,11 @@ export function createFoundryEnvironment({
   globalThis.game = game;
   globalThis.ui = ui;
   globalThis.CONFIG = CONFIG;
+  globalThis.CONST = CONST_MOCK;
   globalThis.ChatMessage = ChatMessage;
+  globalThis.JournalEntry = JournalEntry;
+  globalThis.Roll = MockRoll;
+  globalThis.canvas = canvas;
   globalThis.fromUuidSync = uuidLookupSync;
   globalThis.fromUuid = uuidLookupAsync;
   globalThis.libWrapper = libWrapperActive ? libWrapper : undefined;
@@ -1250,17 +1600,32 @@ export function createFoundryEnvironment({
     game,
     ui,
     CONFIG,
+    CONST: CONST_MOCK,
     ChatMessage,
+    JournalEntry,
+    Roll: MockRoll,
+    canvas,
     EnvActor,
     actors,
+    journal,
+    users,
     compendiumActors,
     tokenActors,
+    tokenPlaceables,
     appInstances,
     messages,
     notifications,
     DialogV2,
     renderedTemplates,
     libWrapperCalls,
+    registeredSettings,
+    settingValues,
+    socketEmitted,
+    addUser({ id, isGM: userIsGM = false, active = true } = {}) {
+      const user = { id, isGM: userIsGM, active };
+      users.set(id, user);
+      return user;
+    },
     addActor(actorData) {
       const actor =
         actorData instanceof EnvActor ? actorData : new EnvActor(actorData);
@@ -1292,13 +1657,39 @@ export function createFoundryEnvironment({
       tokenActors.set(tokenUuid, synth);
       return synth;
     },
+    addCanvasToken(actor, { id, x = 0, y = 0, width = 1, height = 1, disposition = 1 } = {}) {
+      const gridSize = canvas.scene.grid.size || 100;
+      const token = {
+        id: id ?? nextId("tok0"),
+        actor,
+        x,
+        y,
+        w: width * gridSize,
+        h: height * gridSize,
+        center: { x: x + (width * gridSize) / 2, y: y + (height * gridSize) / 2 },
+        disposition,
+        document: {
+          id: id ?? nextId("tok0"),
+          uuid: `Scene.scene00000000001.Token.${id ?? "tok"}`,
+          width,
+          height,
+          disposition,
+        },
+      };
+      tokenPlaceables.push(token);
+      return token;
+    },
     cleanup() {
       delete globalThis.foundry;
       delete globalThis.Hooks;
       delete globalThis.game;
       delete globalThis.ui;
       delete globalThis.CONFIG;
+      delete globalThis.CONST;
       delete globalThis.ChatMessage;
+      delete globalThis.JournalEntry;
+      delete globalThis.Roll;
+      delete globalThis.canvas;
       delete globalThis.fromUuidSync;
       delete globalThis.fromUuid;
       delete globalThis.libWrapper;

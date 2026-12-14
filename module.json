@@ -1,7 +1,7 @@
 {
   "id": "ood-dragon-knight",
-  "title": "Odyssey of the Dragonlords: Dragon Knight",
-  "description": "Adds the Dragon Knight Fighter subclass from Odyssey of the Dragonlords (5.5e / 2024 rules), all 7 Mounted Techniques, the Young Zephyr Drake NPC, and a dynamic Tamed Steed linking and automation system for Foundry VTT v14 and dnd5e.",
+  "title": "Odyssey of the Dragonlords: Subclasses",
+  "description": "Adds the Dragon Knight (Fighter) and College of Epic Poetry (Bard) subclasses from Odyssey of the Dragonlords (5.5e / 2024 rules), including the Tamed Steed system, Epic Verses & Inspirational Verses tracker, Poetic End, and Poetry Chronicle for Foundry VTT v14 and dnd5e.",
   "version": "1.0.0",
   "authors": [
     {
@@ -26,11 +26,13 @@
       }
     ]
   },
+  "socket": true,
   "esmodules": [
     "scripts/main.mjs"
   ],
   "styles": [
-    "styles/dragon-knight.css"
+    "styles/dragon-knight.css",
+    "styles/epic-poetry.css"
   ],
   "languages": [
     {
@@ -77,6 +79,37 @@
             "npc"
           ]
         }
+      }
+    },
+    {
+      "name": "epic-poetry-items",
+      "label": "College of Epic Poetry (Items)",
+      "path": "packs/epic-poetry-items",
+      "type": "Item",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      },
+      "flags": {
+        "dnd5e": {
+          "rulesVersion": "modern",
+          "types": [
+            "subclass",
+            "feat"
+          ]
+        }
+      }
+    },
+    {
+      "name": "epic-poetry-journals",
+      "label": "College of Epic Poetry (Journals)",
+      "path": "packs/epic-poetry-journals",
+      "type": "JournalEntry",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
       }
     }
   ],

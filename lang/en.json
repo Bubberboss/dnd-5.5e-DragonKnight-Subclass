@@ -107,5 +107,148 @@
       "Yes": "Yes",
       "No": "No"
     }
+  },
+  "OOD_EP": {
+    "ModuleTitle": "Odyssey of the Dragonlords: College of Epic Poetry",
+    "Settings": {
+      "AllowManualVerseAdjustment": "Allow Manual Epic Verse Adjustment",
+      "AllowManualVerseAdjustmentHint": "Allow players who own an Epic Poetry Bard to manually increment, decrement, or set their Epic Verse count on the character sheet.",
+      "EnableReactionPrompts": "Enable Epic Verses Reaction Prompts",
+      "EnableReactionPromptsHint": "Post interactive Epic Verses reaction prompts to chat when allies or foes trigger Comedy, Excellence, Irony, or Tragedy.",
+      "EnforceVerseThresholds": "Enforce Inspirational Verse Thresholds",
+      "EnforceVerseThresholdsHint": "Lock Inspirational Verses in the picker until the Bard has composed the required number of Epic Verses.",
+      "AutoArmoredPoetRangeCheck": "Auto-Check Armored Poet 5 ft. Range",
+      "AutoArmoredPoetRangeCheckHint": "Automatically waive Bardic Inspiration expenditure when the Bard's token is within 5 feet of the triggering creature's token.",
+      "PromptPoetryChronicle": "Prompt for Poetry Chronicle Notes",
+      "PromptPoetryChronicleHint": "Prompt the Bard to record a stanza or epithet in their Poetry Chronicle journal when composing a new Epic Verse."
+    },
+    "Tracker": {
+      "Title": "Epic Verses",
+      "VerseCount": "{count} Verses",
+      "NextUnlock": "Next: {verse} ({remaining} to go)",
+      "AllUnlocked": "All Inspirational Verses Unlocked",
+      "ProgressLabel": "{count} / {next} Verses",
+      "Decrement": "Decrease Verse Count",
+      "Increment": "Increase Verse Count",
+      "SetExact": "Set Exact Count",
+      "SetApply": "Apply",
+      "SetCancel": "Cancel",
+      "OpenChronicle": "Open Poetry Chronicle",
+      "ManualDisabledHint": "Manual verse adjustment is disabled by the GM.",
+      "ActiveInspired": "Inspired Allies",
+      "PoeticEndReady": "Poetic End Ready",
+      "PoeticEndCooldown": "Poetic End ({rests} Long Rests remaining)",
+      "LevelSixRequired": "Inspirational Verses unlock at Bard level 6.",
+      "VerseLabel": "Verses",
+      "TierUnlocked": "Unlocked",
+      "TierLocked": "Locked ({threshold} Verses)",
+      "TierNext": "Next Tier"
+    },
+    "Verses": {
+      "agility": {
+        "Label": "Agility",
+        "Summary": "Speed increases by 10 feet and movement is unaffected by Difficult Terrain."
+      },
+      "vigor": {
+        "Label": "Vigor",
+        "Summary": "Resistance to one chosen damage type and Temporary HP equal to half your Bard level."
+      },
+      "foresight": {
+        "Label": "Foresight",
+        "Summary": "Add 1d4 to Initiative rolls; treat a Bardic Inspiration die roll of 4 or lower as a 5."
+      },
+      "ingenuity": {
+        "Label": "Ingenuity",
+        "Summary": "Advantage on Intelligence and Charisma saving throws; treat a Wisdom saving throw d20 roll of 9 or lower as a 10."
+      },
+      "power": {
+        "Label": "Power",
+        "Summary": "Weapon and Unarmed Strike attacks score a Critical Hit on 19–20; when rolling with Advantage, reroll one die once."
+      },
+      "protection": {
+        "Label": "Protection",
+        "Summary": "When reduced to 0 HP, choose to roll your Bardic Inspiration die and drop to that number of HP instead (expending the die)."
+      },
+      "spellheart": {
+        "Label": "Spellheart",
+        "Summary": "Spell save DC and spell attack bonus each increase by +1."
+      },
+      "Comedy": "Comedy",
+      "Excellence": "Excellence",
+      "Irony": "Irony",
+      "Tragedy": "Tragedy"
+    },
+    "Picker": {
+      "Title": "Choose Inspirational Verse",
+      "Subtitle": "Select an Inspirational Verse to weave into this Bardic Inspiration.",
+      "VerseCountBadge": "{count} Verses",
+      "LockedAt": "Unlocks at {threshold} Verses",
+      "DamageTypeLabel": "Resistance Damage Type",
+      "Confirm": "Grant Inspiration",
+      "Cancel": "Cancel",
+      "NoTargetWarning": "Target a creature before granting an Inspirational Verse."
+    },
+    "PoeticEnd": {
+      "Title": "Poetic End",
+      "Instructions": "Roll 1d4+1 ({total} charges) and restore a combined number of uses from eligible features/magic items that regain all uses on a Long Rest or at dawn (excluding Spellcasting and Mystic Arcanum).",
+      "RemainingToAllocate": "Remaining Points: {remaining}",
+      "EligibleHeader": "Eligible Features",
+      "NoEligibleFeatures": "No inspired allies have eligible expended features to restore.",
+      "Confirm": "Restore Features",
+      "Cancel": "Cancel",
+      "CooldownBlocked": "Poetic End requires {rests} more Long Rest(s) before it can be used again.",
+      "NoInspiredBlocked": "No creatures currently hold one of your ongoing Bardic Inspiration dice.",
+      "RestoredChat": "{target} restored via Poetic End: {summary}.",
+      "CreatureRollLine": "{name}: rolled {total} (1d4+1)",
+      "ReadyNotification": "{bard}'s Poetic End is ready to use again.",
+      "CooldownSet": "Poetic End ended {count} inspiration(s); requires {rests} Long Rest(s) to recharge."
+    },
+    "Protection": {
+      "Title": "Verse of Protection",
+      "Prompt": "{target} would drop to 0 HP while holding Protection ({die}). Roll and expend the Bardic Inspiration die to drop to that number of HP instead?",
+      "Confirm": "Roll {die} & Stay Conscious",
+      "Decline": "Decline",
+      "SavedChat": "{target} invoked Protection ({die} = {hp}) and dropped to {hp} HP instead of 0!"
+    },
+    "Chronicle": {
+      "Title": "{name}'s Poetry Chronicle",
+      "PromptTitle": "Record Epic Verse",
+      "PromptLabel": "Add a line, stanza, or note for Verse #{count}:",
+      "NotePlaceholder": "Of wrath and bronze, the hero stood unyielding...",
+      "Save": "Record Verse",
+      "Skip": "Skip",
+      "PageGuide": "Epic Poetry Reference",
+      "PageEpithets": "Heroic Epithets",
+      "PagePoem": "The Epic Poem"
+    },
+    "Chat": {
+      "ReactionPromptTitle": "Epic Verses — {kind}",
+      "ComposeButton": "Compose {kind}",
+      "FreeArmoredPoet": "Free (Armored Poet — within 5 ft.)",
+      "CostsBI": "Costs 1 Bardic Inspiration",
+      "ComedyApplied": "{bard} composed Comedy: {target} has Disadvantage on their next D20 Test.",
+      "ExcellenceApplied": "{bard} composed Excellence: {target} has Advantage on their next D20 Test.",
+      "IronyApplied": "{bard} composed Irony: {target} subtracts {penalty} from their next attack roll or saving throw.",
+      "IronyTriggerBtn": "Ally Failed -> Compose Irony (-{penalty})",
+      "ArmoredPoetManualCheck": "Within 5 ft. of triggering creature (Armored Poet — free BI)",
+      "TragedyHealed": "{bard} composed a Verse of Tragedy: {target} regains {amount} HP.",
+      "ApplyTragedyBtn": "Apply Tragedy Healing ({amount} HP)",
+      "InspiredCardTitle": "Inspirational Verse — {verse}",
+      "RollAndExpendBI": "Roll & Expend Inspiration ({die})",
+      "PowerRerollBtn": "Power: Reroll Lower d20",
+      "PowerRerolled": "{target} invoked Power to reroll the lower Advantage d20 ({oldRoll} → {newRoll}; new total {total}).",
+      "NoBIUses": "{bard} has no remaining uses of Bardic Inspiration.",
+      "InvalidTargets": "Select valid targets before activating this feature.",
+      "VerseIncremented": "{bard} composed Epic Verse #{count}.",
+      "NoGmWarning": "An active GM is required to apply this effect to a target you do not own."
+    },
+    "Notifications": {
+      "NoBIUses": "{bard} has no remaining uses of Bardic Inspiration.",
+      "TooManyTargets": "Select no more than {max} target(s) for this feature.",
+      "OutOfRange": "{target} is out of range (must be within {range} ft.).",
+      "NoGmSocket": "No active GM is connected to relay this update to {target}.",
+      "ChronicleCreated": "Created Poetry Chronicle journal for {name}.",
+      "InvalidVerseValue": "Epic Verse count must be a non-negative whole number."
+    }
   }
 }

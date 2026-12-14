@@ -1,0 +1,664 @@
+/* ==========================================================================
+   Odyssey of the Dragonlords: College of Epic Poetry (Bard)
+   Styles for Character Sheet Epic Verses Tracker, Dialogs, & Chat Cards
+   ========================================================================== */
+
+:root {
+  --ood-ep-accent: var(--dnd5e-color-gold, #9f8475);
+  --ood-ep-accent-strong: #b88a44;
+  --ood-ep-border: var(--dnd5e-border-groove, 1px solid rgba(159, 132, 117, 0.45));
+  --ood-ep-surface: var(--dnd5e-background-card, rgba(0, 0, 0, 0.04));
+  --ood-ep-surface-hover: rgba(184, 138, 68, 0.14);
+  --ood-ep-danger: #9c2b23;
+  --ood-ep-success: #2a7a3e;
+  --ood-ep-warn: #b56c00;
+  --ood-ep-muted: rgba(0, 0, 0, 0.65);
+  --ood-ep-track: rgba(0, 0, 0, 0.12);
+}
+
+.theme-dark .ood-ep-verse-panel,
+.dnd5e-theme-dark .ood-ep-verse-panel,
+.theme-dark .ood-ep-chat-card,
+.dnd5e-theme-dark .ood-ep-chat-card,
+.theme-dark .ood-ep-dialog,
+.dnd5e-theme-dark .ood-ep-dialog,
+.theme-dark .ood-ep-verse-picker,
+.dnd5e-theme-dark .ood-ep-verse-picker,
+.theme-dark .ood-ep-poetic-dialog,
+.dnd5e-theme-dark .ood-ep-poetic-dialog {
+  --ood-ep-surface: var(--dnd5e-background-card, rgba(255, 255, 255, 0.06));
+  --ood-ep-surface-hover: rgba(184, 138, 68, 0.24);
+  --ood-ep-danger: #f28b82;
+  --ood-ep-success: #6dd58c;
+  --ood-ep-warn: #f6b756;
+  --ood-ep-muted: rgba(240, 236, 228, 0.72);
+  --ood-ep-track: rgba(255, 255, 255, 0.14);
+}
+
+/* --------------------------------------------------------------------------
+   Epic Verses Character Sheet Tracker Panel
+   -------------------------------------------------------------------------- */
+
+.ood-ep-verse-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem 0;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid rgba(159, 132, 117, 0.45);
+  border-radius: 6px;
+  background: var(--ood-ep-surface);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.theme-dark .ood-ep-verse-panel,
+.dnd5e-theme-dark .ood-ep-verse-panel {
+  border-color: rgba(184, 138, 68, 0.42);
+}
+
+.ood-ep-verse-panel [hidden] {
+  display: none !important;
+}
+
+.ood-ep-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid rgba(159, 132, 117, 0.3);
+}
+
+.ood-ep-title-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ood-ep-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ood-ep-verse-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(184, 138, 68, 0.65);
+  background: rgba(184, 138, 68, 0.16);
+}
+
+.ood-ep-verse-badge-num {
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.ood-ep-verse-badge-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  opacity: 0.85;
+}
+
+.ood-ep-panel-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ood-ep-adjust-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.ood-ep-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.3;
+  border: 1px solid rgba(159, 132, 117, 0.55);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.ood-ep-btn:hover:not(:disabled) {
+  background: var(--ood-ep-surface-hover);
+  border-color: var(--ood-ep-accent-strong);
+}
+
+.ood-ep-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ood-ep-btn-primary {
+  border-color: var(--ood-ep-accent-strong);
+  background: rgba(184, 138, 68, 0.18);
+}
+
+.ood-ep-btn-step {
+  min-width: 2.1rem;
+  padding: 0.2rem 0.4rem;
+}
+
+.ood-ep-set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 4px;
+  border: 1px dashed rgba(184, 138, 68, 0.5);
+  background: rgba(184, 138, 68, 0.08);
+}
+
+.ood-ep-set-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ood-ep-set-input {
+  width: 4.5rem;
+  height: 1.6rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.ood-ep-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.74rem;
+  color: var(--ood-ep-muted);
+}
+
+/* Progress Bar */
+
+.ood-ep-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.ood-ep-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.76rem;
+}
+
+.ood-ep-progress-count {
+  font-weight: 700;
+}
+
+.ood-ep-progress-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  color: var(--ood-ep-muted);
+  font-weight: 600;
+}
+
+.ood-ep-progress-track {
+  position: relative;
+  width: 100%;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--ood-ep-track);
+  overflow: hidden;
+}
+
+.ood-ep-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ood-ep-accent), var(--ood-ep-accent-strong));
+  transition: width 0.2s ease;
+}
+
+/* Milestone Pills */
+
+.ood-ep-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.ood-ep-milestone {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.16rem 0.46rem;
+  border-radius: 999px;
+  border: 1px solid rgba(159, 132, 117, 0.35);
+  font-size: 0.72rem;
+  line-height: 1.25;
+  cursor: help;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.ood-ep-milestone-threshold {
+  font-weight: 800;
+  font-size: 0.68rem;
+  padding: 0.04rem 0.3rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.theme-dark .ood-ep-milestone-threshold,
+.dnd5e-theme-dark .ood-ep-milestone-threshold {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ood-ep-milestone-label {
+  font-weight: 600;
+}
+
+.ood-ep-milestone.is-unlocked {
+  border-color: rgba(42, 122, 62, 0.5);
+  background: rgba(42, 122, 62, 0.14);
+  color: var(--ood-ep-success);
+}
+
+.theme-dark .ood-ep-milestone.is-unlocked,
+.dnd5e-theme-dark .ood-ep-milestone.is-unlocked {
+  border-color: rgba(109, 213, 140, 0.45);
+  background: rgba(109, 213, 140, 0.12);
+}
+
+.ood-ep-milestone.is-next {
+  border-color: var(--ood-ep-accent-strong);
+  background: rgba(184, 138, 68, 0.16);
+  box-shadow: 0 0 0 1px rgba(184, 138, 68, 0.22);
+}
+
+.ood-ep-milestone.is-locked {
+  opacity: 0.6;
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.theme-dark .ood-ep-milestone.is-locked,
+.dnd5e-theme-dark .ood-ep-milestone.is-locked {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+/* Status Footer Row */
+
+.ood-ep-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(159, 132, 117, 0.26);
+}
+
+.ood-ep-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid rgba(159, 132, 117, 0.32);
+  background: rgba(0, 0, 0, 0.04);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.theme-dark .ood-ep-status-pill,
+.dnd5e-theme-dark .ood-ep-status-pill {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ood-ep-status-pill.is-ready {
+  border-color: rgba(42, 122, 62, 0.5);
+  background: rgba(42, 122, 62, 0.14);
+  color: var(--ood-ep-success);
+}
+
+.ood-ep-status-pill.is-cooldown {
+  border-color: rgba(181, 108, 0, 0.48);
+  background: rgba(181, 108, 0, 0.14);
+  color: var(--ood-ep-warn);
+}
+
+/* --------------------------------------------------------------------------
+   Shared Epic Poetry Chat Cards & Dialogs
+   -------------------------------------------------------------------------- */
+
+.ood-ep-chat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid rgba(159, 132, 117, 0.45);
+  border-radius: 5px;
+  background: rgba(184, 138, 68, 0.07);
+}
+
+.ood-ep-chat-header {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-bottom: 0.28rem;
+  border-bottom: 1px solid rgba(159, 132, 117, 0.3);
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+
+.ood-ep-chat-body {
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.ood-ep-chat-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.15rem;
+}
+
+.ood-ep-chat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.32rem 0.55rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid var(--ood-ep-accent-strong);
+  border-radius: 4px;
+  background: rgba(184, 138, 68, 0.16);
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.ood-ep-chat-btn:hover:not(:disabled) {
+  background: rgba(184, 138, 68, 0.28);
+}
+
+.ood-ep-chat-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ood-ep-chronicle-textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  margin-top: 0.35rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 4px;
+  resize: vertical;
+}
+
+/* --------------------------------------------------------------------------
+   Level 6 Inspirational Verse Picker (DialogV2)
+   -------------------------------------------------------------------------- */
+
+.ood-ep-verse-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 22rem;
+}
+
+.ood-ep-picker-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.ood-ep-picker-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid rgba(184, 138, 68, 0.55);
+  background: rgba(184, 138, 68, 0.16);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.ood-ep-picker-target {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ood-ep-muted);
+}
+
+.ood-ep-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 24rem;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.ood-ep-picker-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid rgba(159, 132, 117, 0.4);
+  border-radius: 5px;
+  background: var(--ood-ep-surface);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.ood-ep-picker-option input[type="radio"] {
+  flex: 0 0 auto;
+  margin-top: 0.18rem;
+}
+
+.ood-ep-picker-option:hover:not(.is-locked) {
+  border-color: var(--ood-ep-accent-strong);
+  background: var(--ood-ep-surface-hover);
+}
+
+.ood-ep-picker-option:has(input[type="radio"]:checked) {
+  border-color: var(--ood-ep-accent-strong);
+  box-shadow: inset 3px 0 0 var(--ood-ep-accent-strong);
+}
+
+.ood-ep-picker-option.is-locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.theme-dark .ood-ep-picker-option,
+.dnd5e-theme-dark .ood-ep-picker-option {
+  border-color: rgba(184, 138, 68, 0.35);
+}
+
+.ood-ep-picker-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.ood-ep-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+}
+
+.ood-ep-picker-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.06rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid rgba(159, 132, 117, 0.4);
+  background: rgba(0, 0, 0, 0.06);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.theme-dark .ood-ep-picker-badge,
+.dnd5e-theme-dark .ood-ep-picker-badge {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ood-ep-picker-summary {
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--ood-ep-muted);
+}
+
+.ood-ep-picker-vigor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.ood-ep-picker-vigor select {
+  height: 1.6rem;
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  font-size: 0.76rem;
+}
+
+/* --------------------------------------------------------------------------
+   Level 14 Poetic End Allocation Dialog (DialogV2)
+   -------------------------------------------------------------------------- */
+
+.ood-ep-poetic-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 20rem;
+}
+
+.ood-ep-poetic-remaining {
+  margin: 0;
+  padding: 0.3rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid rgba(184, 138, 68, 0.45);
+  background: rgba(184, 138, 68, 0.14);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.ood-ep-poetic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.ood-ep-poetic-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.38rem 0.5rem;
+  border: 1px solid rgba(159, 132, 117, 0.38);
+  border-radius: 5px;
+  background: var(--ood-ep-surface);
+}
+
+.theme-dark .ood-ep-poetic-row,
+.dnd5e-theme-dark .ood-ep-poetic-row {
+  border-color: rgba(184, 138, 68, 0.35);
+}
+
+.ood-ep-poetic-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.ood-ep-poetic-name small {
+  font-weight: 400;
+  color: var(--ood-ep-muted);
+}
+
+.ood-ep-poetic-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+}
+
+.ood-ep-poetic-stepper button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid rgba(159, 132, 117, 0.55);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ood-ep-poetic-stepper button:hover:not(:disabled) {
+  border-color: var(--ood-ep-accent-strong);
+  background: var(--ood-ep-surface-hover);
+}
+
+.ood-ep-poetic-stepper button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ood-ep-poetic-val {
+  min-width: 1.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.ood-ep-poetic-rolls {
+  margin: 0.25rem 0;
+  padding-left: 1.15rem;
+  font-size: 0.8rem;
+}
+

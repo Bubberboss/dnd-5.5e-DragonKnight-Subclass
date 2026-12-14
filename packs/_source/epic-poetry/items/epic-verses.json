@@ -1,0 +1,394 @@
+{
+  "_id": "EpPoFeatEpicVr03",
+  "_key": "!items!EpPoFeatEpicVr03",
+  "name": "Epic Verses",
+  "type": "feat",
+  "img": "icons/skills/trades/music-singing-voice-blue.webp",
+  "system": {
+    "description": {
+      "value": "<p>Dramatic moments inspire you to compose and declaim your epic poem, adding to the spectacle. When one of the events listed below occurs by chance (i.e. your party cannot deliberately force them to happen through repetition), you can use your Reaction and expend one use of Bardic Inspiration to generate the event's listed effect.</p><p>When you do, your Verse count increases by 1. Your Verse count is a cumulative number that increases over the lifetime of your character.</p><p><strong><em>Comedy.</em></strong> A creature you can see or hear rolls a natural 1 on a D20 Test. Choose a number of creatures within 30 feet of yourself, up to a number equal to your Charisma modifier (minimum of one creature). Those creatures have Disadvantage on their next D20 Test.</p><p><strong><em>Excellence.</em></strong> A creature you can see or hear rolls a natural 20 on a D20 Test. Choose a number of creatures within 30 feet of yourself, up to a number equal to your Charisma modifier (minimum of one creature). Those creatures have Advantage on their next D20 Test.</p><p><strong><em>Irony.</em></strong> An ally misses an attack or fails a saving throw after rolling a Bardic Inspiration die. One creature of your choice subtracts the number rolled by that ally from their next attack roll or saving throw, whichever comes first.</p><p><strong><em>Tragedy.</em></strong> An ally you can see or hear is reduced to 0 Hit Points by an enemy. Roll a Bardic Inspiration die. That ally gains a number of Hit Points equal to the number rolled.</p>",
+      "chat": ""
+    },
+    "identifier": "epic-verses",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "240",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "College of Epic Poetry",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {
+      "EpPoActComedy001": {
+        "_id": "EpPoActComedy001",
+        "type": "utility",
+        "name": "Comedy (Nat 1)",
+        "img": "icons/magic/sonic/scream-wail-shout-teal.webp",
+        "sort": 0,
+        "activation": {
+          "type": "reaction",
+          "value": 1,
+          "override": false,
+          "condition": "When a creature you can see or hear rolls a natural 1 on a D20 Test"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": []
+        },
+        "description": {
+          "chatFlavor": "Choose up to max(1, CHA mod) creatures within 30 feet; they have Disadvantage on their next D20 Test.",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "ft",
+          "value": "30",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "max(1, @abilities.cha.mod)",
+            "type": "creature",
+            "special": ""
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "epActivityRole": "ep-comedy"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      },
+      "EpPoActExcell002": {
+        "_id": "EpPoActExcell002",
+        "type": "utility",
+        "name": "Excellence (Nat 20)",
+        "img": "icons/commodities/treasure/medal-ribbon-gold-blue.webp",
+        "sort": 100000,
+        "activation": {
+          "type": "reaction",
+          "value": 1,
+          "override": false,
+          "condition": "When a creature you can see or hear rolls a natural 20 on a D20 Test"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": []
+        },
+        "description": {
+          "chatFlavor": "Choose up to max(1, CHA mod) creatures within 30 feet; they have Advantage on their next D20 Test.",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "ft",
+          "value": "30",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "max(1, @abilities.cha.mod)",
+            "type": "creature",
+            "special": ""
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "epActivityRole": "ep-excellence"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      },
+      "EpPoActIrony0003": {
+        "_id": "EpPoActIrony0003",
+        "type": "utility",
+        "name": "Irony (Failed BI Roll)",
+        "img": "icons/magic/control/voodoo-doll-pain-damage-pink.webp",
+        "sort": 200000,
+        "activation": {
+          "type": "reaction",
+          "value": 1,
+          "override": false,
+          "condition": "When an ally misses an attack or fails a saving throw after rolling a Bardic Inspiration die"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": []
+        },
+        "description": {
+          "chatFlavor": "One creature of your choice subtracts the number rolled on that Bardic Inspiration die from their next attack roll or saving throw, whichever comes first.",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "any",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "1",
+            "type": "creature",
+            "special": ""
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "epActivityRole": "ep-irony"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      },
+      "EpPoActTraged004": {
+        "_id": "EpPoActTraged004",
+        "type": "heal",
+        "name": "Tragedy (Ally Reduced to 0 HP)",
+        "img": "icons/magic/life/heart-cross-strong-flame-purple-orange.webp",
+        "sort": 300000,
+        "activation": {
+          "type": "reaction",
+          "value": 1,
+          "override": false,
+          "condition": "When an ally you can see or hear is reduced to 0 Hit Points by an enemy"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": []
+        },
+        "description": {
+          "chatFlavor": "Roll a Bardic Inspiration die; that ally gains a number of Hit Points equal to the number rolled.",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "spec",
+          "special": "Sight or hearing"
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "1",
+            "type": "ally",
+            "special": ""
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "healing": {
+          "number": null,
+          "denomination": null,
+          "bonus": "",
+          "types": [
+            "healing"
+          ],
+          "custom": {
+            "enabled": true,
+            "formula": "@scale.bard.inspiration"
+          },
+          "modifiers": [],
+          "scaling": {
+            "mode": "",
+            "number": 1,
+            "formula": ""
+          }
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "epActivityRole": "ep-tragedy"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": "EpPoFldFeats0002",
+  "sort": 100000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

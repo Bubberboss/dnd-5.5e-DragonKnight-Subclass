@@ -1,0 +1,59 @@
+{
+  "_id": "EpPoFeatInspVr06",
+  "_key": "!items!EpPoFeatInspVr06",
+  "name": "Inspirational Verses",
+  "type": "feat",
+  "img": "icons/magic/light/orbs-firefly-hand-yellow.webp",
+  "system": {
+    "description": {
+      "value": "<p>Your epic poem has grown such that it leaves a lasting impression. When a creature gains one of your Bardic Inspiration dice, it also gains one of the following benefits for as long as it has that die.</p><p><strong><em>Agility.</em></strong> The creature's Speed is increased by 10 feet. In addition, its movement is unaffected by Difficult Terrain.</p><p><strong><em>Vigor.</em></strong> The creature gains Resistance to one damage type (Bard's choice). In addition, it gains Temporary Hit Points equal to half your Bard level.</p><p><strong><em>Foresight.</em></strong> Requires a Verse count of 15. The creature adds 1d4 to their Initiative rolls. In addition, when the creature rolls the Bardic Inspiration die, it can treat a roll of 4 or lower as a 5.</p><p><strong><em>Ingenuity.</em></strong> Requires a Verse count of 30. The creature has Advantage on Intelligence and Charisma saving throws. In addition, when the creature rolls a Wisdom saving throw, it can treat a roll of 9 or lower as a 10.</p><p><strong><em>Power.</em></strong> Requires a Verse count of 60. The creature's attack rolls with weapons and Unarmed Strikes can score a Critical Hit on a roll of 19 or 20 on the d20. In addition, when the creature has Advantage on an attack roll, it can reroll one of the dice once.</p><p><strong><em>Protection.</em></strong> Requires a Verse count of 90. When a character with one of your Bardic Inspiration dice would be reduced to 0 hit points, they may choose to roll their Bardic Inspiration die and be reduced to that number of hit points instead. The Bardic Inspiration die is then lost.</p><p><strong><em>Spellheart.</em></strong> Requires a Verse count of 120. The creature's spell save DC and spell attack bonus each increase by +1.</p>",
+      "chat": ""
+    },
+    "identifier": "inspirational-verses",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "240",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "College of Epic Poetry",
+    "prerequisites": {
+      "level": 6,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {},
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": "EpPoFldFeats0002",
+  "sort": 300000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

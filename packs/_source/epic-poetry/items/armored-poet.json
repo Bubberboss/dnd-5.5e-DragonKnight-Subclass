@@ -1,0 +1,59 @@
+{
+  "_id": "EpPoFeatArmPoet3",
+  "_key": "!items!EpPoFeatArmPoet3",
+  "name": "Armored Poet",
+  "type": "feat",
+  "img": "icons/equipment/chest/breastplate-collared-steel-grey.webp",
+  "system": {
+    "description": {
+      "value": "<p>You gain training with Medium armor. In addition, if you are within 5 feet of a creature when it triggers Epic Verses, you do not expend a Bardic Inspiration.</p>",
+      "chat": ""
+    },
+    "identifier": "armored-poet",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "240",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "College of Epic Poetry",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {},
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": "EpPoFldFeats0002",
+  "sort": 200000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

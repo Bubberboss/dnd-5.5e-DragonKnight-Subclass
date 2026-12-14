@@ -1,0 +1,159 @@
+<section class="ood-ep-verse-panel" data-ood-ep-widget>
+  <header class="ood-ep-panel-header">
+    <div class="ood-ep-title-group">
+      <h3 class="ood-ep-panel-title">
+        <i class="fa-solid fa-feather-pointed" aria-hidden="true"></i>
+        <span>{{localize "OOD_EP.Tracker.Title"}}</span>
+      </h3>
+
+      <span class="ood-ep-verse-badge" data-ood-ep-verse-count>
+        <span class="ood-ep-verse-badge-num">{{verseCount}}</span>
+        <span class="ood-ep-verse-badge-label">{{localize "OOD_EP.Tracker.VerseLabel"}}</span>
+      </span>
+    </div>
+
+    <div class="ood-ep-panel-actions">
+      {{#if canManualEdit}}
+        <div class="ood-ep-adjust-group">
+          <button
+            type="button"
+            class="ood-ep-btn ood-ep-btn-step"
+            data-ood-ep-action="decrement-verse"
+            data-tooltip="{{localize 'OOD_EP.Tracker.Decrement'}}"
+            aria-label="{{localize 'OOD_EP.Tracker.Decrement'}}"
+            {{#unless canDecrement}}disabled{{/unless}}
+          >
+            <i class="fa-solid fa-minus" aria-hidden="true"></i>
+            <span>1</span>
+          </button>
+
+          <button
+            type="button"
+            class="ood-ep-btn ood-ep-btn-step ood-ep-btn-primary"
+            data-ood-ep-action="increment-verse"
+            data-tooltip="{{localize 'OOD_EP.Tracker.Increment'}}"
+            aria-label="{{localize 'OOD_EP.Tracker.Increment'}}"
+          >
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            <span>1</span>
+          </button>
+
+          <button
+            type="button"
+            class="ood-ep-btn"
+            data-ood-ep-action="toggle-set-verse"
+            data-tooltip="{{localize 'OOD_EP.Tracker.SetExact'}}"
+          >
+            <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+            <span>{{localize "OOD_EP.Tracker.SetExact"}}</span>
+          </button>
+        </div>
+      {{/if}}
+
+      <button
+        type="button"
+        class="ood-ep-btn ood-ep-btn-chronicle"
+        data-ood-ep-action="open-chronicle"
+        data-tooltip="{{localize 'OOD_EP.Tracker.OpenChronicle'}}"
+      >
+        <i class="fa-solid fa-book-open" aria-hidden="true"></i>
+        <span>{{localize "OOD_EP.Tracker.OpenChronicle"}}</span>
+      </button>
+    </div>
+  </header>
+
+  {{#if canManualEdit}}
+    <div class="ood-ep-set-row" data-ood-ep-set-row hidden>
+      <label class="ood-ep-set-label">
+        <span>{{localize "OOD_EP.Tracker.SetExact"}}</span>
+        <input
+          type="number"
+          class="ood-ep-set-input"
+          min="0"
+          step="1"
+          value="{{verseCount}}"
+          data-ood-ep-input="set-verse"
+          aria-label="{{localize 'OOD_EP.Tracker.SetExact'}}"
+        >
+      </label>
+      <button
+        type="button"
+        class="ood-ep-btn ood-ep-btn-primary"
+        data-ood-ep-action="apply-set-verse"
+      >
+        {{localize "OOD_EP.Tracker.SetApply"}}
+      </button>
+      <button
+        type="button"
+        class="ood-ep-btn"
+        data-ood-ep-action="cancel-set-verse"
+      >
+        {{localize "OOD_EP.Tracker.SetCancel"}}
+      </button>
+    </div>
+  {{else if showManualDisabledHint}}
+    <div class="ood-ep-hint">
+      <i class="fa-solid fa-lock" aria-hidden="true"></i>
+      <span>{{localize "OOD_EP.Tracker.ManualDisabledHint"}}</span>
+    </div>
+  {{/if}}
+
+  <div class="ood-ep-progress-block">
+    <div class="ood-ep-progress-meta">
+      <span class="ood-ep-progress-count">{{progressLabel}}</span>
+      <span class="ood-ep-progress-next">
+        {{#if allUnlocked}}
+          <i class="fa-solid fa-crown" aria-hidden="true"></i>
+          {{localize "OOD_EP.Tracker.AllUnlocked"}}
+        {{else}}
+          {{nextUnlockLabel}}
+        {{/if}}
+      </span>
+    </div>
+
+    <div
+      class="ood-ep-progress-track"
+      role="progressbar"
+      aria-valuenow="{{progressPercent}}"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <div class="ood-ep-progress-fill" style="width: {{progressPercent}}%;"></div>
+    </div>
+  </div>
+
+  <div class="ood-ep-milestones">
+    {{#each milestones}}
+      <div
+        class="ood-ep-milestone is-{{this.state}}"
+        data-ood-ep-threshold="{{this.threshold}}"
+        data-tooltip="{{this.tooltip}}"
+      >
+        <span class="ood-ep-milestone-threshold">{{this.thresholdLabel}}</span>
+        <span class="ood-ep-milestone-label">{{this.label}}</span>
+      </div>
+    {{/each}}
+  </div>
+
+  {{#unless hasInspirationalVerses}}
+    <div class="ood-ep-hint ood-ep-level-note">
+      <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+      <span>{{localize "OOD_EP.Tracker.LevelSixRequired"}}</span>
+    </div>
+  {{/unless}}
+
+  <footer class="ood-ep-status-row">
+    <span class="ood-ep-status-pill">
+      <i class="fa-solid fa-sparkles" aria-hidden="true"></i>
+      <span class="ood-ep-status-label">{{localize "OOD_EP.Tracker.ActiveInspired"}}:</span>
+      <strong class="ood-ep-status-value">{{inspiredCount}}</strong>
+    </span>
+
+    {{#if showPoeticEndStatus}}
+      <span class="ood-ep-status-pill {{#if poeticEndReady}}is-ready{{else}}is-cooldown{{/if}}">
+        <i class="fa-solid {{#if poeticEndReady}}fa-scroll{{else}}fa-hourglass-half{{/if}}" aria-hidden="true"></i>
+        <span>{{poeticEndStatusLabel}}</span>
+      </span>
+    {{/if}}
+  </footer>
+</section>
