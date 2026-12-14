@@ -224,9 +224,9 @@ function resolveSceneToken(tokenOrActor) {
 
   if (typeof tokenOrActor.getActiveTokens === "function") {
     const active = tokenOrActor.getActiveTokens(true, true);
-    if (Array.isArray(active) && active.length > 0) return active[0];
+    if (Array.isArray(active) && active.length > 0) return active[0]?.object ?? active[0];
     const fallback = tokenOrActor.getActiveTokens();
-    if (Array.isArray(fallback) && fallback.length > 0) return fallback[0];
+    if (Array.isArray(fallback) && fallback.length > 0) return fallback[0]?.object ?? fallback[0];
   }
 
   for (const token of iterateCollection(globalThis.canvas?.tokens?.placeables)) {
@@ -240,15 +240,26 @@ function resolveSceneToken(tokenOrActor) {
   return null;
 }
 
+function getTokenElevation(token) {
+  const raw = token?.document?.elevation ?? token?.elevation ?? 0;
+  return Number.isFinite(Number(raw)) ? Number(raw) : 0;
+}
+
 function getTokenCenter(token) {
   if (!token) return null;
+  const elevation = getTokenElevation(token);
   if (token.center && Number.isFinite(token.center.x) && Number.isFinite(token.center.y)) {
-    return { x: token.center.x, y: token.center.y };
+    return { x: token.center.x, y: token.center.y, elevation };
   }
-  const w = Number(token.w ?? 0) || 0;
-  const h = Number(token.h ?? 0) || 0;
+  const gridSize = Number(globalThis.canvas?.scene?.grid?.size ?? globalThis.canvas?.grid?.size ?? 0);
+  const w =
+    Number(token.w ?? 0) ||
+    (gridSize ? (Number(token?.document?.width ?? token?.width ?? 1) || 1) * gridSize : 0);
+  const h =
+    Number(token.h ?? 0) ||
+    (gridSize ? (Number(token?.document?.height ?? token?.height ?? 1) || 1) * gridSize : 0);
   if (Number.isFinite(token.x) && Number.isFinite(token.y)) {
-    return { x: token.x + w / 2, y: token.y + h / 2 };
+    return { x: token.x + w / 2, y: token.y + h / 2, elevation };
   }
   return null;
 }
@@ -257,6 +268,7 @@ function getTokenGridCenters(token) {
   const center = getTokenCenter(token);
   if (!center) return [];
 
+  const elevation = center.elevation;
   const gridSize = Number(globalThis.canvas?.scene?.grid?.size ?? globalThis.canvas?.grid?.size ?? 0);
   const widthUnits = Math.max(1, Math.round(Number(token?.document?.width ?? token?.width ?? 1) || 1));
   const heightUnits = Math.max(1, Math.round(Number(token?.document?.height ?? token?.height ?? 1) || 1));
@@ -271,16 +283,24 @@ function getTokenGridCenters(token) {
       points.push({
         x: token.x + (ix + 0.5) * gridSize,
         y: token.y + (iy + 0.5) * gridSize,
+        elevation,
       });
     }
   }
   return points;
 }
 
+function isSameToken(tokenA, tokenB) {
+  if (tokenA === tokenB) return true;
+  const idA = tokenA?.document?.id ?? tokenA?.id ?? null;
+  const idB = tokenB?.document?.id ?? tokenB?.id ?? null;
+  return Boolean(idA && idB && idA === idB);
+}
+
 function measureDistanceBetweenTokens(tokenA, tokenB) {
   const grid = globalThis.canvas?.grid;
   if (!grid || !tokenA || !tokenB) return null;
-  if (tokenA === tokenB) return 0;
+  if (isSameToken(tokenA, tokenB)) return 0;
 
   const pointsA = getTokenGridCenters(tokenA);
   const pointsB = getTokenGridCenters(tokenB);
@@ -447,6 +467,43 @@ function getRecentTrigger(kind) {
   return entry;
 }
 
+const INCAPACITATING_STATUSES = new Set([
+  "incapacitated",
+  "unconscious",
+  "paralyzed",
+  "petrified",
+  "stunned",
+  "dead",
+]);
+
+function isSameActor(actorA, actorB) {
+  if (!actorA || !actorB) return false;
+  if (actorA === actorB) return true;
+  if (actorA.uuid && actorB.uuid && actorA.uuid === actorB.uuid) return true;
+  if (actorA.id && actorB.id && actorA.id === actorB.id) return true;
+  return false;
+}
+
+function isBardIncapacitatedOrDown(actor) {
+  if (!actor) return false;
+  const rawHp = actor.system?.attributes?.hp?.value;
+  if (rawHp !== undefined && rawHp !== null && Number.isFinite(Number(rawHp)) && Number(rawHp) <= 0) {
+    return true;
+  }
+  for (const status of INCAPACITATING_STATUSES) {
+    if (actor.statuses?.has?.(status)) return true;
+  }
+  for (const eff of iterateCollection(actor.effects)) {
+    if (!eff || eff.disabled) continue;
+    for (const status of INCAPACITATING_STATUSES) {
+      if (eff.statuses?.has?.(status) || (Array.isArray(eff.statuses) && eff.statuses.includes(status))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 async function createReactionPromptMessage({
   bardActor,
   kind,
@@ -464,7 +521,9 @@ async function createReactionPromptMessage({
   const costText =
     within5Ft === true
       ? epLocalize("OOD_EP.Chat.FreeArmoredPoet")
-      : epLocalize("OOD_EP.Chat.CostsBI");
+      : within5Ft === null
+        ? epLocalize("OOD_EP.Chat.ArmoredPoetManualCheck")
+        : epLocalize("OOD_EP.Chat.CostsBI");
   const buttonLabel =
     kind === "irony" && Number.isFinite(Number(penalty)) && Number(penalty) > 0
       ? epLocalize("OOD_EP.Chat.IronyTriggerBtn", { penalty: Math.floor(Number(penalty)) })
@@ -538,11 +597,16 @@ async function dispatchReactionPrompt({
 
   const messages = [];
   for (const bardActor of bards) {
+    if (isBardIncapacitatedOrDown(bardActor)) continue;
+    if (kind === "tragedy" && resolvedTrigger && isSameActor(bardActor, resolvedTrigger)) continue;
+
     const biItem = getBardInspirationItem(bardActor);
     const { remaining } = getItemUsesInfo(biItem);
     const within5Ft = isWithinArmoredPoetRange(bardActor, resolvedTrigger);
 
-    if (remaining <= 0 && within5Ft !== true) continue;
+    // Only suppress at 0 BI when confirmed outside 5 ft (within5Ft === false); when range is
+    // unmeasured (null), keep the prompt so Armored Poet can be confirmed via manual dialog.
+    if (remaining <= 0 && within5Ft === false) continue;
 
     const msg = await createReactionPromptMessage({
       bardActor,
@@ -712,11 +776,24 @@ function buildOneShotEffectData({ kind, bardActor, penalty = null }) {
     },
   };
 
+  const changes = [];
   if (globalThis.game?.modules?.get?.("midi-qol")?.active) {
     if (kind === "comedy") {
-      flags["midi-qol"] = { disadvantage: { all: true } };
+      changes.push({
+        key: "flags.midi-qol.disadvantage.all",
+        value: "1",
+        type: "override",
+        priority: null,
+        phase: "initial",
+      });
     } else if (kind === "excellence") {
-      flags["midi-qol"] = { advantage: { all: true } };
+      changes.push({
+        key: "flags.midi-qol.advantage.all",
+        value: "1",
+        type: "override",
+        priority: null,
+        phase: "initial",
+      });
     }
   }
 
@@ -729,7 +806,7 @@ function buildOneShotEffectData({ kind, bardActor, penalty = null }) {
     disabled: false,
     duration: { value: 600, units: "seconds" },
     system: {
-      changes: [],
+      changes,
     },
     flags,
   };
@@ -764,8 +841,8 @@ async function rollBardicInspirationDie(bardActor) {
     return { formula, total: Math.max(1, Number(roll.total) || 1), roll };
   }
 
-  const match = /(\d+)d(\d+)/i.exec(formula);
-  const count = match ? Math.max(1, Number(match[1])) : 1;
+  const match = /(\d*)d(\d+)/i.exec(formula);
+  const count = match?.[1] ? Math.max(1, Number(match[1])) : 1;
   const faces = match ? Math.max(2, Number(match[2])) : 6;
   let total = 0;
   for (let i = 0; i < count; i += 1) {
@@ -832,13 +909,26 @@ export async function composeEpicVerse({
   if (!EPIC_VERSE_KINDS.has(kind)) {
     return { ok: false, reason: "invalid-kind" };
   }
+  if (isBardIncapacitatedOrDown(bardActor)) {
+    return { ok: false, reason: "incapacitated" };
+  }
 
   // 1. Resolve targets first so invalid selections never consume BI or verses.
-  let targetEntries = resolveTargetEntries(targets);
-  const tragedyFallbackActor =
-    triggerActor ?? (kind === "tragedy" ? getRecentTrigger("tragedy")?.triggerActor ?? null : null);
-  if (targetEntries.length === 0 && kind === "tragedy" && tragedyFallbackActor) {
-    targetEntries = resolveTargetEntries([tragedyFallbackActor]);
+  let targetEntries;
+  if (kind === "tragedy" && !Array.isArray(targets) && triggerActor) {
+    targetEntries = resolveTargetEntries([triggerActor]);
+  } else {
+    targetEntries = resolveTargetEntries(targets);
+    const tragedyFallbackActor =
+      kind === "tragedy" && !Array.isArray(targets)
+        ? getRecentTrigger("tragedy")?.triggerActor ?? null
+        : null;
+    if (
+      tragedyFallbackActor &&
+      (targetEntries.length === 0 || !targetEntries.some((e) => isFriendlyOrAllyActor(e.actor)))
+    ) {
+      targetEntries = resolveTargetEntries([tragedyFallbackActor]);
+    }
   }
   if (targetEntries.length === 0) {
     globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
@@ -874,6 +964,18 @@ export async function composeEpicVerse({
       epLocalize("OOD_EP.Notifications.TooManyTargets", { max: 1 }),
     );
     return { ok: false, reason: "too-many-targets" };
+  }
+
+  if (kind === "tragedy") {
+    const tragedyTarget = targetEntries[0]?.actor;
+    if (
+      !tragedyTarget ||
+      isSameActor(bardActor, tragedyTarget) ||
+      !isFriendlyOrAllyActor(tragedyTarget)
+    ) {
+      globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
+      return { ok: false, reason: "invalid-target" };
+    }
   }
 
   // 2. Armored Poet 5 ft. check & BI availability check.
@@ -1024,14 +1126,17 @@ export async function composeEpicVerse({
  * reactions can still confirm 5-ft. range).
  * @param {any} activity
  * @param {any} [usageConfig]
+ * @param {any} [_dialogConfig]
+ * @param {any} [messageConfig]
  * @returns {boolean | undefined}
  */
-export function onEpicVersesPreUseActivity(activity, usageConfig) {
+export function onEpicVersesPreUseActivity(activity, usageConfig, _dialogConfig, messageConfig) {
   const kind = getEpicVerseKindFromActivity(activity);
   if (!kind) return undefined;
 
   const bardActor = resolveActivityActor(activity);
   if (!bardActor || bardActor.isOwner === false) return undefined;
+  if (isBardIncapacitatedOrDown(bardActor)) return false;
 
   const hasExplicitTargets =
     Array.isArray(usageConfig?.targets) && usageConfig.targets.length > 0;
@@ -1073,8 +1178,13 @@ export function onEpicVersesPreUseActivity(activity, usageConfig) {
     }
   }
 
-  if (kind === "tragedy" && usageConfig && typeof usageConfig === "object") {
-    usageConfig.subsequentActions = false;
+  if (kind === "tragedy") {
+    if (usageConfig && typeof usageConfig === "object") {
+      usageConfig.subsequentActions = false;
+    }
+    if (messageConfig && typeof messageConfig === "object") {
+      messageConfig.create = false;
+    }
   }
 
   return undefined;
@@ -1320,6 +1430,35 @@ function detectBiDieInRoll(rolls, actor, data) {
   return null;
 }
 
+function isTriggerHiddenOrSecret(triggerActor, rolls = [], message = null) {
+  if (message?.blind === true) return true;
+  if (Array.isArray(message?.whisper) && message.whisper.length > 0) {
+    const users = iterateCollection(globalThis.game?.users);
+    if (users.length > 0) {
+      const usersById = new Map(users.filter((u) => u?.id).map((u) => [u.id, u]));
+      const allGmOnly = message.whisper.every((uid) => Boolean(usersById.get(uid)?.isGM));
+      if (allGmOnly) return true;
+    }
+  }
+
+  const rollList = Array.isArray(rolls) ? rolls : rolls ? [rolls] : [];
+  for (const roll of rollList) {
+    const mode = String(roll?.options?.rollMode ?? "").trim().toLowerCase();
+    if (mode === "gmroll" || mode === "blindroll" || mode === "selfroll") {
+      return true;
+    }
+  }
+
+  if (triggerActor) {
+    const token = resolveSceneToken(triggerActor);
+    if (token?.document?.hidden === true || token?.hidden === true) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 async function onPostD20Roll(hookType, rolls, data) {
   const primaryRoll = Array.isArray(rolls) ? rolls[0] : rolls;
   if (primaryRoll && typeof primaryRoll === "object") {
@@ -1345,6 +1484,7 @@ async function onPostD20Roll(hookType, rolls, data) {
   }
 
   if (!getEpSetting(EP_SETTINGS.ENABLE_REACTION_PROMPTS, true)) return;
+  if (isTriggerHiddenOrSecret(actor, rolls)) return;
 
   const trigger = detectD20VerseTrigger(rolls, { triggerActor: actor });
   if (trigger) {
@@ -1362,6 +1502,27 @@ async function onRollInitiativeEpicVerses(actor) {
 }
 
 async function onCreateChatMessageEpicVerses(message, _options, userId) {
+  // Hydrate client-local RECENT_TRIGGERS on the Bard's client when another client whispers a
+  // reaction prompt (respects A1-5 visibility since hidden rolls never emit reaction prompts).
+  const cardFlags = readModuleFlag(message, EP_FLAGS.CHAT_CARD);
+  if (cardFlags?.type === "reaction-prompt" && EPIC_VERSE_KINDS.has(cardFlags.kind)) {
+    const bardActor = resolveUuidSync(cardFlags.bardUuid);
+    if (bardActor && bardActor.isOwner !== false) {
+      const trigActor = resolveUuidSync(cardFlags.triggerActorUuid);
+      if (trigActor) {
+        cacheRecentTrigger(cardFlags.kind, trigActor);
+      }
+      if (cardFlags.kind === "irony" && Number(cardFlags.penalty) > 0) {
+        await registerBiRollOutcome({
+          allyActor: trigActor,
+          biRollTotal: Number(cardFlags.penalty),
+          bardUuid: cardFlags.bardUuid ?? null,
+          postPrompt: false,
+        });
+      }
+    }
+  }
+
   const currentUserId = globalThis.game?.user?.id ?? null;
   if (userId && currentUserId && userId !== currentUserId) return;
 
@@ -1385,6 +1546,7 @@ async function onCreateChatMessageEpicVerses(message, _options, userId) {
   }
 
   if (!getEpSetting(EP_SETTINGS.ENABLE_REACTION_PROMPTS, true)) return;
+  if (isTriggerHiddenOrSecret(triggerActor, rolls, message)) return;
 
   const trigger = detectD20VerseTrigger(rolls, { triggerActor });
   if (trigger) {
@@ -1573,6 +1735,46 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
 /*  Hook Registration                                                         */
 /* -------------------------------------------------------------------------- */
 
+async function onRollFormulaEpicVerses(rolls, data) {
+  const activity = data?.subject ?? null;
+  if (!activity) return;
+  const item = activity.item ?? activity.parent?.parent ?? null;
+  if (!item) return;
+
+  const identifier = String(item.system?.identifier ?? item.identifier ?? "")
+    .trim()
+    .toLowerCase();
+  const itemName = String(item.name ?? "").trim().toLowerCase();
+  if (identifier !== EP_ITEM_IDENTIFIERS.BARDIC_INSPIRATION && itemName !== "bardic inspiration") {
+    return;
+  }
+
+  const activationType = String(activity.activation?.type ?? "").trim().toLowerCase();
+  const activityName = String(activity.name ?? "").trim().toLowerCase();
+  if (activationType === "encounter" || activityName.includes("regain")) return;
+
+  const bardActor = resolveActivityActor(activity);
+  if (!bardActor || !isEpicPoetryBard(bardActor)) return;
+  if (!getActorEpicFeature(bardActor, EP_ITEM_IDENTIFIERS.EPIC_VERSES)) return;
+
+  const primaryRoll = Array.isArray(rolls) ? rolls[0] : rolls;
+  const rollTotal = Math.floor(Number(primaryRoll?.total));
+  if (!Number.isFinite(rollTotal) || rollTotal <= 0) return;
+
+  const userChar = globalThis.game?.user?.character ?? null;
+  const allyActor =
+    userChar && (userChar.uuid ?? userChar.id) !== (bardActor.uuid ?? bardActor.id)
+      ? userChar
+      : null;
+
+  await registerBiRollOutcome({
+    allyActor,
+    biRollTotal: rollTotal,
+    bardUuid: bardActor.uuid ?? null,
+    postPrompt: true,
+  });
+}
+
 /**
  * Register all Foundry v14 / dnd5e 6.x hooks for Epic Verses & Armored Poet.
  * Idempotent per global `Hooks` instance.
@@ -1658,6 +1860,7 @@ export function registerEpicVerses() {
   hooks.on("dnd5e.rollDeathSave", (rolls, data) => onPostD20Roll("deathSave", rolls, data));
   hooks.on("dnd5e.rollConcentration", (rolls, data) => onPostD20Roll("concentration", rolls, data));
   hooks.on("dnd5e.rollInitiative", onRollInitiativeEpicVerses);
+  hooks.on("dnd5e.rollFormula", onRollFormulaEpicVerses);
 
   hooks.on("oodEpBiRolled", (outcome) => registerBiRollOutcome(outcome));
   hooks.on("oodEpProtectionDeclined", (actor) => triggerTragedyPromptForActor(actor));

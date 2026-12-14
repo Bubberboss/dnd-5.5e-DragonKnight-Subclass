@@ -152,10 +152,10 @@ async function evaluateDiceFormula(formula) {
 
   const match = String(formula ?? "1d6")
     .trim()
-    .match(/^(\d+)d(\d+)(?:min(\d+))?(?:\s*([+-])\s*(\d+))?$/i);
+    .match(/^(\d*)d(\d+)(?:min(\d+))?(?:\s*([+-])\s*(\d+))?$/i);
   if (!match) return { total: 1, roll: { formula, total: 1 } };
 
-  const count = Math.max(1, Number(match[1]) || 1);
+  const count = match[1] ? Math.max(1, Number(match[1]) || 1) : 1;
   const faces = Math.max(2, Number(match[2]) || 6);
   const minVal = match[3] ? Number(match[3]) : 1;
   const sign = match[4] === "-" ? -1 : 1;
@@ -793,9 +793,11 @@ export function onIngenuityPreRollSavingThrow(config) {
     .trim()
     .toLowerCase();
   if (ability === "int" || ability === "cha") {
+    const rollOpts = config.rolls?.[0]?.options;
     const hasDisadvantageOverride =
       config.disadvantage === true ||
-      config.rolls?.[0]?.options?.advantageMode === -1;
+      rollOpts?.advantageMode === -1 ||
+      rollOpts?.advantage === false;
     if (!hasDisadvantageOverride) {
       config.advantage = true;
     }
@@ -1073,6 +1075,7 @@ export async function handleProtectionZeroHpIntercept(actor, changes = {}, optio
   if (actorKey && IN_FLIGHT_PROTECTION.has(actorKey)) {
     return { ok: false, reason: "in-flight" };
   }
+  const prePromptHp = Number(actor.system?.attributes?.hp?.value);
   if (actorKey) IN_FLIGHT_PROTECTION.add(actorKey);
 
   try {
@@ -1091,15 +1094,35 @@ export async function handleProtectionZeroHpIntercept(actor, changes = {}, optio
       return { ok: false, reason: "declined" };
     }
 
+    // Re-validate after awaiting async owner dialog: abort cleanly (without triggering Tragedy)
+    // if Protection was already spent or another ally healed the actor above 0 HP in the meantime.
+    const stillActive = getActiveInspirationEffect(actor);
+    if (!stillActive || stillActive.data.verseKey !== "protection") {
+      return { ok: false, reason: "already-expended" };
+    }
+    const postPromptHp = Number(actor.system?.attributes?.hp?.value);
+    if (
+      Number.isFinite(prePromptHp) &&
+      prePromptHp <= 0 &&
+      Number.isFinite(postPromptHp) &&
+      postPromptHp > 0
+    ) {
+      return { ok: false, reason: "already-healed" };
+    }
+
     const { total: rawTotal } = await evaluateDiceFormula(dieFormula);
     const rollTotal = Math.max(1, rawTotal);
 
-    await grantTempHpOrHeal({
+    const hpRes = await grantTempHpOrHeal({
       targetActorUuid: actor.uuid,
       setExactHp: rollTotal,
     });
+    if (!hpRes?.ok || !(Number(hpRes.hp) > 0)) {
+      return { ok: false, reason: hpRes?.reason ?? "hp-not-restored" };
+    }
+    const finalHp = Number(hpRes.hp);
 
-    const effectId = active.effect.id ?? active.effect._id ?? null;
+    const effectId = stillActive.effect.id ?? stillActive.effect._id ?? null;
     await removeEffectsFromActor({
       targetActorUuid: actor.uuid,
       effectIds: effectId ? [effectId] : [],
@@ -1109,7 +1132,7 @@ export async function handleProtectionZeroHpIntercept(actor, changes = {}, optio
     const bodyText = epLocalize("OOD_EP.Protection.SavedChat", {
       target: actor.name ?? "",
       die: dieFormula,
-      hp: rollTotal,
+      hp: finalHp,
     });
     const message = await createChatMessage({
       actor,
@@ -1122,12 +1145,12 @@ export async function handleProtectionZeroHpIntercept(actor, changes = {}, optio
         [EP_FLAGS.CHAT_CARD]: {
           type: "protection-saved",
           targetActorUuid: actor.uuid ?? null,
-          hp: rollTotal,
+          hp: finalHp,
         },
       },
     });
 
-    return { ok: true, hp: rollTotal, dieFormula, message };
+    return { ok: true, hp: finalHp, dieFormula, message };
   } finally {
     if (actorKey) IN_FLIGHT_PROTECTION.delete(actorKey);
   }
@@ -1136,6 +1159,131 @@ export async function handleProtectionZeroHpIntercept(actor, changes = {}, optio
 /* -------------------------------------------------------------------------- */
 /*  4. Lifecycle Hook Callbacks & Registration                                */
 /* -------------------------------------------------------------------------- */
+
+async function refundBardicInspirationConsumption(activity, usageConfig, results, bardActor) {
+  if (usageConfig?.consume === false) return false;
+
+  const deltas = results?.message?.system?.deltas ?? null;
+  const hasDeltas = Boolean(
+    deltas &&
+      ((Array.isArray(deltas.actor) && deltas.actor.length > 0) ||
+        (deltas.item && typeof deltas.item === "object" && Object.keys(deltas.item).length > 0)),
+  );
+
+  if (typeof activity?.refund === "function" && hasDeltas) {
+    try {
+      await activity.refund(deltas);
+      if (typeof results?.message?.update === "function") {
+        await results.message.update({ "system.deltas": null });
+      }
+      return true;
+    } catch {
+      // Fall through to live item spent decrement.
+    }
+  }
+
+  const sourceItem = activity?.item ?? null;
+  const itemId = sourceItem?.id ?? sourceItem?._id ?? null;
+  const liveItem =
+    (itemId && bardActor?.items?.get?.(itemId)) ??
+    sourceItem ??
+    null;
+  const spent = Math.max(0, Number(liveItem?.system?.uses?.spent ?? 0) || 0);
+  if (spent > 0 && typeof liveItem?.update === "function") {
+    try {
+      await liveItem.update({ "system.uses.spent": spent - 1 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function resolveNativeBiRollingAlly(bardActor) {
+  const bardUuid = bardActor?.uuid ?? null;
+  const matchesBard = (actor) => {
+    const active = getActiveInspirationEffect(actor);
+    if (!active) return null;
+    if (bardUuid && active.data.bardUuid && active.data.bardUuid !== bardUuid) return null;
+    return { actor, ...active };
+  };
+
+  const userChar = globalThis.game?.user?.character ?? null;
+  if (userChar) {
+    const found = matchesBard(userChar);
+    if (found) return found;
+  }
+
+  for (const token of iterateCollection(globalThis.canvas?.tokens?.controlled)) {
+    const found = matchesBard(token?.actor);
+    if (found) return found;
+  }
+
+  const allMatches = [];
+  const seen = new Set();
+  const candidates = [
+    ...iterateCollection(globalThis.game?.actors),
+    ...iterateCollection(globalThis.canvas?.tokens?.placeables).map((t) => t?.actor),
+  ];
+  for (const actor of candidates) {
+    if (!actor) continue;
+    const key = actor.uuid ?? actor.id;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const found = matchesBard(actor);
+    if (found) allMatches.push(found);
+  }
+  return allMatches.length === 1 ? allMatches[0] : null;
+}
+
+/**
+ * Apply Foresight (`min5`) when an inspired ally clicks dnd5e's native
+ * Bardic Inspiration "Roll Formula" chat button (`dnd5e.preRollFormula`).
+ * @param {any} config
+ */
+export function onInspirationalPreRollFormula(config) {
+  if (!config) return;
+  const activity = config.subject ?? null;
+  if (!isConferBardicInspirationActivity(activity)) return;
+  const bardActor = resolveActivityActor(activity);
+  if (!hasInspirationalVersesFeature(bardActor)) return;
+
+  const matched = resolveNativeBiRollingAlly(bardActor);
+  if (!matched || matched.data.verseKey !== "foresight") return;
+
+  const baseDie = String(matched.data.dieFormula || getBardInspirationDie(bardActor) || "1d6").trim();
+  const upgraded = baseDie.replace(/(\d*d\d+)(?!\w*min\d)/i, "$1min5");
+  if (Array.isArray(config.rolls) && config.rolls[0]) {
+    config.rolls[0].parts = [upgraded];
+  } else if (Array.isArray(config.parts)) {
+    config.parts = [upgraded];
+  }
+}
+
+/**
+ * Expend the active Inspirational Verse ActiveEffect when an inspired ally
+ * rolls dnd5e's native Bardic Inspiration chat button (`dnd5e.rollFormula`).
+ * @param {any} _rolls
+ * @param {any} data
+ */
+export async function onInspirationalRollFormula(_rolls, data = {}) {
+  const activity = data?.subject ?? null;
+  if (!isConferBardicInspirationActivity(activity)) return null;
+  const bardActor = resolveActivityActor(activity);
+  if (!hasInspirationalVersesFeature(bardActor)) return null;
+
+  const matched = resolveNativeBiRollingAlly(bardActor);
+  if (!matched) return null;
+
+  const effectId = matched.effect.id ?? matched.effect._id ?? null;
+  return removeEffectsFromActor({
+    targetActorUuid: matched.actor.uuid,
+    effectIds: effectId ? [effectId] : [],
+    matchFlagKey: EP_FLAGS.INSPIRATION,
+    matchBardUuid: bardActor?.uuid ?? null,
+  });
+}
 
 export function onInspirationalPreUseActivity(activity) {
   if (!isConferBardicInspirationActivity(activity)) return undefined;
@@ -1150,7 +1298,7 @@ export function onInspirationalPreUseActivity(activity) {
   return undefined;
 }
 
-export async function onInspirationalPostUseActivity(activity, _usageConfig, _results, options = {}) {
+export async function onInspirationalPostUseActivity(activity, usageConfig, results, options = {}) {
   if (!isConferBardicInspirationActivity(activity)) return null;
   const bardActor = resolveActivityActor(activity);
   if (!bardActor || bardActor.isOwner === false) return null;
@@ -1159,18 +1307,26 @@ export async function onInspirationalPostUseActivity(activity, _usageConfig, _re
   const targetActor = options?.targetActor ?? getFirstUserTargetActor();
   if (!targetActor) {
     globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Picker.NoTargetWarning"));
+    await refundBardicInspirationConsumption(activity, usageConfig, results, bardActor);
     return { ok: false, reason: "no-target" };
   }
 
   const picked = await promptInspirationalVersePicker(bardActor, targetActor);
-  if (!picked) return { ok: false, reason: "cancelled" };
+  if (!picked) {
+    await refundBardicInspirationConsumption(activity, usageConfig, results, bardActor);
+    return { ok: false, reason: "cancelled" };
+  }
 
-  return applyInspirationalVerse({
+  const applyRes = await applyInspirationalVerse({
     bardActor,
     targetActor,
     verseKey: picked.verseKey,
     damageType: picked.damageType,
   });
+  if (!applyRes?.ok) {
+    await refundBardicInspirationConsumption(activity, usageConfig, results, bardActor);
+  }
+  return applyRes;
 }
 
 export function onProtectionPreUpdateActor(actor, changes) {
@@ -1297,6 +1453,8 @@ export function registerInspirationalVerses() {
   REGISTERED_HOOKS.add(hooks);
   hooks.on("dnd5e.preUseActivity", onInspirationalPreUseActivity);
   hooks.on("dnd5e.postUseActivity", onInspirationalPostUseActivity);
+  hooks.on("dnd5e.preRollFormula", onInspirationalPreRollFormula);
+  hooks.on("dnd5e.rollFormula", onInspirationalRollFormula);
   hooks.on("dnd5e.preRollSavingThrow", onIngenuityPreRollSavingThrow);
   hooks.on("dnd5e.preRollD20Test", onIngenuityPreRollD20Test);
   hooks.on("dnd5e.preRollAttack", onPowerPreRollAttack);

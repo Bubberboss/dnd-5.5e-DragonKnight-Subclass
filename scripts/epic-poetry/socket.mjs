@@ -146,10 +146,14 @@ async function localApplyEffectToActor({ targetActorUuid, effectData } = {}) {
     return { ok: false, reason: "invalid-effect", effectId: null };
   }
 
-  const created = await actor.createEmbeddedDocuments("ActiveEffect", [effectData]);
-  const effect = Array.isArray(created) ? created[0] : created;
-  const effectId = effect?.id ?? effect?._id ?? null;
-  return { ok: Boolean(effect), effectId };
+  try {
+    const created = await actor.createEmbeddedDocuments("ActiveEffect", [effectData]);
+    const effect = Array.isArray(created) ? created[0] : created;
+    const effectId = effect?.id ?? effect?._id ?? null;
+    return { ok: Boolean(effect), effectId };
+  } catch (err) {
+    return { ok: false, reason: err?.message ?? "create-failed", effectId: null };
+  }
 }
 
 async function localRemoveEffectsFromActor({
@@ -198,8 +202,12 @@ async function localRemoveEffectsFromActor({
     return { ok: true, removedIds: [] };
   }
 
-  await actor.deleteEmbeddedDocuments("ActiveEffect", removedIds);
-  return { ok: true, removedIds };
+  try {
+    await actor.deleteEmbeddedDocuments("ActiveEffect", removedIds);
+    return { ok: true, removedIds };
+  } catch (err) {
+    return { ok: false, reason: err?.message ?? "delete-failed", removedIds: [] };
+  }
 }
 
 async function localGrantTempHpOrHeal({
@@ -246,7 +254,11 @@ async function localGrantTempHpOrHeal({
   }
 
   if (Object.keys(updates).length > 0 && typeof actor.update === "function") {
-    await actor.update(updates);
+    try {
+      await actor.update(updates);
+    } catch (err) {
+      return { ok: false, reason: err?.message ?? "update-failed", hp: currHp, temp: currTemp };
+    }
   }
 
   // Clear Unconscious when healed above 0 HP from 0 HP.
@@ -275,6 +287,7 @@ async function localRestoreActorItemCharges({ targetActorUuid, allocations = [] 
 
   const items = actor.items;
   const restored = [];
+  let lastError = null;
 
   for (const entry of Array.isArray(allocations) ? allocations : []) {
     if (!entry?.itemId) continue;
@@ -301,7 +314,12 @@ async function localRestoreActorItemCharges({ targetActorUuid, allocations = [] 
       const nextSpent = Math.max(0, currSpent - amount);
       const restoredAmount = currSpent - nextSpent;
       if (restoredAmount > 0 && typeof item.update === "function") {
-        await item.update({ [`system.activities.${activityId}.uses.spent`]: nextSpent });
+        try {
+          await item.update({ [`system.activities.${activityId}.uses.spent`]: nextSpent });
+        } catch (err) {
+          lastError = err?.message ?? "update-failed";
+          continue;
+        }
       }
       restored.push({
         itemId: entry.itemId,
@@ -315,7 +333,12 @@ async function localRestoreActorItemCharges({ targetActorUuid, allocations = [] 
       const nextSpent = Math.max(0, currSpent - amount);
       const restoredAmount = currSpent - nextSpent;
       if (restoredAmount > 0 && typeof item.update === "function") {
-        await item.update({ "system.uses.spent": nextSpent });
+        try {
+          await item.update({ "system.uses.spent": nextSpent });
+        } catch (err) {
+          lastError = err?.message ?? "update-failed";
+          continue;
+        }
       }
       restored.push({
         itemId: entry.itemId,
@@ -327,6 +350,9 @@ async function localRestoreActorItemCharges({ targetActorUuid, allocations = [] 
     }
   }
 
+  if (lastError && restored.length === 0) {
+    return { ok: false, reason: lastError, restored };
+  }
   return { ok: true, restored };
 }
 
@@ -348,7 +374,27 @@ async function localCreateChronicleJournal({
   title,
   pages = [],
   ownerUserIds = [],
+  defaultOwnership = 0,
 } = {}) {
+  const ownerLevel =
+    globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? OWNER_PERMISSION_LEVEL;
+  const disallowedKeys = new Set(["default", "__proto__", "constructor", "prototype"]);
+  const actor = actorUuid ? await resolveActor(actorUuid) : null;
+  const usersList = iterateCollection(globalThis.game?.users);
+  const usersById = new Map(usersList.filter((u) => u?.id).map((u) => [u.id, u]));
+
+  const verifiedOwnerIds = [];
+  for (const uid of Array.isArray(ownerUserIds) ? ownerUserIds : []) {
+    if (typeof uid !== "string" || !uid || disallowedKeys.has(uid)) continue;
+    if (actor && usersById.size > 0) {
+      const userObj = usersById.get(uid);
+      if (userObj && !userObj.isGM && !isUserActorOwner(userObj, actor)) continue;
+    }
+    verifiedOwnerIds.push(uid);
+  }
+  const actorDefaultIsOwner =
+    Number(actor?.ownership?.default ?? defaultOwnership ?? 0) >= ownerLevel;
+
   if (actorUuid) {
     for (const entry of iterateCollection(globalThis.game?.journal)) {
       const existingActorUuid =
@@ -356,6 +402,27 @@ async function localCreateChronicleJournal({
           ? entry.getFlag(MODULE_ID, "chronicleActorUuid")
           : entry?.flags?.[MODULE_ID]?.chronicleActorUuid;
       if (existingActorUuid === actorUuid) {
+        const currentOwnership =
+          entry.ownership && typeof entry.ownership === "object" ? entry.ownership : {};
+        const nextOwnership = { ...currentOwnership };
+        let needsUpdate = false;
+        for (const uid of verifiedOwnerIds) {
+          if (Number(currentOwnership[uid] ?? 0) < ownerLevel) {
+            nextOwnership[uid] = ownerLevel;
+            needsUpdate = true;
+          }
+        }
+        if (actorDefaultIsOwner && Number(currentOwnership.default ?? 0) < ownerLevel) {
+          nextOwnership.default = ownerLevel;
+          needsUpdate = true;
+        }
+        if (needsUpdate && typeof entry.update === "function") {
+          try {
+            await entry.update({ ownership: nextOwnership });
+          } catch (err) {
+            return { ok: false, reason: err?.message ?? "ownership-sync-failed" };
+          }
+        }
         const journalId = entry.id ?? entry._id ?? null;
         const journalUuid = entry.uuid ?? (journalId ? `JournalEntry.${journalId}` : null);
         return { ok: true, journalUuid, journalId };
@@ -368,12 +435,8 @@ async function localCreateChronicleJournal({
     return { ok: false, reason: "no-journal-class" };
   }
 
-  const ownerLevel =
-    globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? OWNER_PERMISSION_LEVEL;
-  const ownership = { default: 0 };
-  const disallowedKeys = new Set(["default", "__proto__", "constructor", "prototype"]);
-  for (const uid of Array.isArray(ownerUserIds) ? ownerUserIds : []) {
-    if (typeof uid !== "string" || !uid || disallowedKeys.has(uid)) continue;
+  const ownership = { default: actorDefaultIsOwner ? ownerLevel : 0 };
+  for (const uid of verifiedOwnerIds) {
     ownership[uid] = ownerLevel;
   }
 
@@ -734,15 +797,20 @@ export async function createChronicleJournal({
   title,
   pages = [],
   ownerUserIds = [],
+  defaultOwnership = 0,
+  forceRelay = false,
 } = {}) {
-  const payload = { actorUuid, title, pages, ownerUserIds };
+  const payload = { actorUuid, title, pages, ownerUserIds, defaultOwnership };
   const JournalEntryCls = globalThis.JournalEntry;
   const user = globalThis.game?.user;
   const targetActor = actorUuid ? await resolveActor(actorUuid) : null;
   if (targetActor && targetActor.isOwner === false && user?.isGM !== true) {
     return { ok: false, reason: "not-owner" };
   }
-  if (user?.isGM === true || JournalEntryCls?.canUserCreate?.(user) !== false) {
+  if (!forceRelay && (user?.isGM === true || JournalEntryCls?.canUserCreate?.(user) !== false)) {
+    return localCreateChronicleJournal(payload);
+  }
+  if (user?.isGM === true) {
     return localCreateChronicleJournal(payload);
   }
   return relayToGM("createChronicleJournal", payload, targetActor);
@@ -847,10 +915,25 @@ export async function promptOwnerChoice({
     }
   }
 
-  return sendNativeSocketRequest({
+  const nativeRes = await sendNativeSocketRequest({
     action: "promptOwnerChoice",
     targetUserId: chosenUser.id,
     payload: requestPayload,
     timeoutMs: DIALOG_TIMEOUT_MS,
   });
+  if (!nativeRes?.ok && nativeRes?.reason !== "no-handler" && !chosenUser.isGM) {
+    const gmFallback = getActiveGM();
+    if (gmFallback && gmFallback.id !== chosenUser.id) {
+      if (currentUser && gmFallback.id === currentUser.id) {
+        return localRunDialogHandler(requestPayload);
+      }
+      return sendNativeSocketRequest({
+        action: "promptOwnerChoice",
+        targetUserId: gmFallback.id ?? "gm",
+        payload: requestPayload,
+        timeoutMs: DIALOG_TIMEOUT_MS,
+      });
+    }
+  }
+  return nativeRes;
 }

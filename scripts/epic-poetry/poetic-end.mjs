@@ -26,12 +26,28 @@ import {
 } from "./socket.mjs";
 
 const REGISTERED_HOOKS = new WeakSet();
+const IN_FLIGHT_POETIC_END = new Set();
 
 const EXCLUDED_IDENTIFIERS = new Set([
   "spellcasting",
   "mystic-arcanum",
   EP_ITEM_IDENTIFIERS.POETIC_END,
 ]);
+
+function isEligibleGrantedSpellItem(item) {
+  if (!item || item.isHidden || item.flags?.dnd5e?.cachedFor) return false;
+  const sourceItem = String(item.system?.sourceItem ?? "").trim().toLowerCase();
+  if (!sourceItem) return false;
+  if (sourceItem.startsWith("class:") || sourceItem.startsWith("subclass:")) return false;
+  if (
+    sourceItem.includes("mystic-arcanum") ||
+    sourceItem.includes("spellcasting") ||
+    sourceItem.includes(EP_ITEM_IDENTIFIERS.POETIC_END)
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /* -------------------------------------------------------------------------- */
 /*  Small Pure Utilities                                                      */
@@ -271,7 +287,8 @@ export function getEligiblePoeticEndItems(actor) {
   const eligible = [];
 
   for (const item of iterateCollection(actor.items)) {
-    if (!item || item.type === "spell") continue;
+    if (!item) continue;
+    if (item.type === "spell" && !isEligibleGrantedSpellItem(item)) continue;
     const itemId = item.id ?? item._id;
     if (!itemId) continue;
 
@@ -478,9 +495,38 @@ async function handlePoeticEndAllocationDialog(ctx = {}) {
  * @param {any} [poeticEndItem]
  * @returns {Promise<{ ok: boolean, reason?: string, count?: number, cooldownRests?: number, rolls?: Array<object>, message?: any }>}
  */
+function resolvePromptOwnerBucket(actor) {
+  const users = iterateCollection(globalThis.game?.users).filter((u) => u?.active);
+  const currentUser = globalThis.game?.user ?? null;
+  const ownerLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+  const nonGmOwners = users.filter((u) => {
+    if (u.isGM) return false;
+    if (typeof actor?.testUserPermission === "function") {
+      try {
+        return Boolean(actor.testUserPermission(u, ownerLevel));
+      } catch {
+        // fall through
+      }
+    }
+    const level = actor?.ownership?.[u.id] ?? actor?.ownership?.default ?? 0;
+    return Number(level) >= ownerLevel;
+  });
+  if (currentUser && nonGmOwners.some((u) => u.id === currentUser.id)) {
+    return currentUser.id ?? "__local__";
+  }
+  if (nonGmOwners.length > 0) return nonGmOwners[0].id ?? "__remote__";
+  const activeGM = globalThis.game?.users?.activeGM ?? users.find((u) => u.isGM) ?? null;
+  return activeGM?.id ?? currentUser?.id ?? "__local__";
+}
+
 export async function executePoeticEnd(bardActor, poeticEndItem = null) {
   if (!bardActor || bardActor.isOwner === false) {
     return { ok: false, reason: "not-owner" };
+  }
+
+  const bardKey = bardActor.uuid ?? bardActor.id ?? null;
+  if (bardKey && IN_FLIGHT_POETIC_END.has(bardKey)) {
+    return { ok: false, reason: "in-flight" };
   }
 
   const restsRemaining = getPoeticEndRestsRemaining(bardActor);
@@ -497,165 +543,237 @@ export async function executePoeticEnd(bardActor, poeticEndItem = null) {
     return { ok: false, reason: "no-inspired" };
   }
 
-  const count = inspiredEntries.length;
-  const cooldownRests = count + 1;
-  const liveItem = resolvePoeticEndItem(bardActor, poeticEndItem);
-
-  // 1. End all ongoing Bardic Inspirations from this Bard.
-  for (const entry of inspiredEntries) {
-    await removeEffectsFromActor({
-      targetActorUuid: entry.actor.uuid,
-      effectIds: entry.effectIds,
-      matchFlagKey: EP_FLAGS.INSPIRATION,
-      matchBardUuid: bardActor.uuid,
-    });
-  }
-
-  // 2. Lock Poetic End behind N + 1 Long Rests (clearing standard 1-LR recovery).
-  if (liveItem) {
-    if (typeof liveItem.update === "function") {
-      await liveItem.update({
-        [`flags.${MODULE_ID}.${EP_FLAGS.POETIC_END_RESTS}`]: cooldownRests,
-        "system.uses.max": String(cooldownRests),
-        "system.uses.spent": cooldownRests,
-        "system.uses.recovery": [],
-      });
-    } else if (typeof liveItem.setFlag === "function") {
-      await liveItem.setFlag(MODULE_ID, EP_FLAGS.POETIC_END_RESTS, cooldownRests);
-    }
-  }
-
-  // 3. Roll 1d4+1 for each inspired creature and build summary chat card.
-  const creaturePlans = [];
-  const rollLines = [];
-  let anyEligible = false;
-
-  for (const { actor: target } of inspiredEntries) {
-    const rollTotal = await evaluateOneD4PlusOne();
-    const eligibleItems = getEligiblePoeticEndItems(target);
-    if (eligibleItems.length > 0) anyEligible = true;
-    rollLines.push(
-      epLocalize("OOD_EP.PoeticEnd.CreatureRollLine", {
-        name: target.name ?? "",
-        total: rollTotal,
-      }),
+  // Preflight: if any inspired actor is not locally owned and no active GM exists, abort cleanly
+  // before mutating any actor so we never strip one ally and fail on the next.
+  const currentUser = globalThis.game?.user ?? null;
+  const hasActiveGM = Boolean(
+    globalThis.game?.users?.activeGM ||
+      iterateCollection(globalThis.game?.users).some((u) => u?.isGM && u?.active),
+  );
+  const needsRemoteGm = inspiredEntries.some(
+    ({ actor }) => actor?.isOwner === false && currentUser?.isGM !== true,
+  );
+  if (needsRemoteGm && !hasActiveGM) {
+    const blockedTarget = inspiredEntries.find(({ actor }) => actor?.isOwner === false)?.actor;
+    globalThis.ui?.notifications?.warn?.(
+      epLocalize("OOD_EP.Notifications.NoGmSocket", { target: blockedTarget?.name ?? "" }),
     );
-    creaturePlans.push({ target, rollTotal, eligibleItems });
+    return { ok: false, reason: "no-gm" };
   }
 
-  const cooldownText = epLocalize("OOD_EP.PoeticEnd.CooldownSet", {
-    count,
-    rests: cooldownRests,
-  });
-  const bodyParts = [
-    `<ul class="ood-ep-poetic-rolls">${rollLines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`,
-    !anyEligible ? `<p><em>${escapeHtml(epLocalize("OOD_EP.PoeticEnd.NoEligibleFeatures"))}</em></p>` : "",
-    `<p>${escapeHtml(cooldownText)}</p>`,
-  ].filter(Boolean);
+  if (bardKey) IN_FLIGHT_POETIC_END.add(bardKey);
+  try {
+    const liveItem = resolvePoeticEndItem(bardActor, poeticEndItem);
 
-  const summaryMessage = await createChatMessage({
-    actor: bardActor,
-    content: buildChatCardHtml({
-      title: epLocalize("OOD_EP.PoeticEnd.Title"),
-      bodyHtml: bodyParts.join("\n"),
-    }),
-    flags: {
-      [EP_FLAGS.CHAT_CARD]: {
-        type: "poetic-end",
-        bardUuid: bardActor.uuid ?? null,
-        count,
-        cooldownRests,
-      },
-    },
-  });
-
-  // 4. Prompt each creature's owner to allocate restored charges and apply them.
-  const results = [];
-  for (const plan of creaturePlans) {
-    const { target, rollTotal, eligibleItems } = plan;
-    let allocations = [];
-
-    if (eligibleItems.length > 0) {
-      const choiceRes = await promptOwnerChoice({
-        targetActorUuid: target.uuid,
-        dialogType: "ep-poetic-end-allocate",
-        payload: {
-          bardName: bardActor.name ?? "",
-          rollTotal,
-          eligibleItems,
-        },
+    // 1. End all ongoing Bardic Inspirations from this Bard, verifying each removal.
+    const removedEntries = [];
+    for (const entry of inspiredEntries) {
+      const remRes = await removeEffectsFromActor({
+        targetActorUuid: entry.actor.uuid,
+        effectIds: entry.effectIds,
+        matchFlagKey: EP_FLAGS.INSPIRATION,
+        matchBardUuid: bardActor.uuid,
       });
+      if (!remRes?.ok) continue;
+      if (Array.isArray(remRes.removedIds) && remRes.removedIds.length === 0) continue;
+      removedEntries.push(entry);
+    }
 
-      const rawList = Array.isArray(choiceRes?.result)
-        ? choiceRes.result
-        : Array.isArray(choiceRes?.result?.allocations)
-          ? choiceRes.result.allocations
-          : [];
+    if (removedEntries.length === 0) {
+      return { ok: false, reason: "remove-failed" };
+    }
 
-      let budget = rollTotal;
-      for (const raw of rawList) {
-        if (!raw || !raw.itemId) continue;
-        const match = eligibleItems.find(
-          (e) => e.itemId === raw.itemId && (e.activityId ?? null) === (raw.activityId ?? null),
-        );
-        if (!match) continue;
-        const reqAmount = Math.max(0, Math.floor(Number(raw.amount) || 0));
-        const capped = Math.min(reqAmount, match.spent, budget);
-        if (capped > 0) {
-          allocations.push({
-            itemId: match.itemId,
-            activityId: match.activityId ?? null,
-            amount: capped,
-            name: match.name,
+    const count = removedEntries.length;
+    const cooldownRests = count + 1;
+
+    // 2. Lock Poetic End behind N + 1 Long Rests (clearing standard 1-LR recovery).
+    if (liveItem) {
+      if (typeof liveItem.update === "function") {
+        await liveItem.update({
+          [`flags.${MODULE_ID}.${EP_FLAGS.POETIC_END_RESTS}`]: cooldownRests,
+          "system.uses.max": String(cooldownRests),
+          "system.uses.spent": cooldownRests,
+          "system.uses.recovery": [],
+        });
+      } else if (typeof liveItem.setFlag === "function") {
+        await liveItem.setFlag(MODULE_ID, EP_FLAGS.POETIC_END_RESTS, cooldownRests);
+      }
+    }
+
+    // 3. Roll 1d4+1 for each inspired creature and build summary chat card.
+    const creaturePlans = [];
+    const rollLines = [];
+    let anyEligible = false;
+
+    for (const { actor: target } of removedEntries) {
+      const rollTotal = await evaluateOneD4PlusOne();
+      const eligibleItems = getEligiblePoeticEndItems(target);
+      if (eligibleItems.length > 0) anyEligible = true;
+      rollLines.push(
+        epLocalize("OOD_EP.PoeticEnd.CreatureRollLine", {
+          name: target.name ?? "",
+          total: rollTotal,
+        }),
+      );
+      creaturePlans.push({ target, rollTotal, eligibleItems });
+    }
+
+    const cooldownText = epLocalize("OOD_EP.PoeticEnd.CooldownSet", {
+      count,
+      rests: cooldownRests,
+    });
+    const bodyParts = [
+      `<ul class="ood-ep-poetic-rolls">${rollLines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`,
+      !anyEligible ? `<p><em>${escapeHtml(epLocalize("OOD_EP.PoeticEnd.NoEligibleFeatures"))}</em></p>` : "",
+      `<p>${escapeHtml(cooldownText)}</p>`,
+    ].filter(Boolean);
+
+    const summaryMessage = await createChatMessage({
+      actor: bardActor,
+      content: buildChatCardHtml({
+        title: epLocalize("OOD_EP.PoeticEnd.Title"),
+        bodyHtml: bodyParts.join("\n"),
+      }),
+      flags: {
+        [EP_FLAGS.CHAT_CARD]: {
+          type: "poetic-end",
+          bardUuid: bardActor.uuid ?? null,
+          count,
+          cooldownRests,
+        },
+      },
+    });
+
+    // 4. Prompt each creature's owner in parallel across distinct users (serial per shared owner).
+    const results = new Array(creaturePlans.length);
+    const processPlan = async (plan, index) => {
+      const { target, rollTotal, eligibleItems } = plan;
+      let allocations = [];
+
+      if (eligibleItems.length > 0) {
+        const choiceRes = await promptOwnerChoice({
+          targetActorUuid: target.uuid,
+          dialogType: "ep-poetic-end-allocate",
+          payload: {
+            bardName: bardActor.name ?? "",
+            rollTotal,
+            eligibleItems,
+          },
+        });
+
+        const rawList = Array.isArray(choiceRes?.result)
+          ? choiceRes.result
+          : Array.isArray(choiceRes?.result?.allocations)
+            ? choiceRes.result.allocations
+            : [];
+
+        const requested = [];
+        let budget = rollTotal;
+        for (const raw of rawList) {
+          if (!raw || !raw.itemId) continue;
+          const match = eligibleItems.find(
+            (e) => e.itemId === raw.itemId && (e.activityId ?? null) === (raw.activityId ?? null),
+          );
+          if (!match) continue;
+          const reqAmount = Math.max(0, Math.floor(Number(raw.amount) || 0));
+          const capped = Math.min(reqAmount, match.spent, budget);
+          if (capped > 0) {
+            requested.push({
+              itemId: match.itemId,
+              activityId: match.activityId ?? null,
+              amount: capped,
+              name: match.name,
+            });
+            budget -= capped;
+          }
+        }
+
+        if (requested.length > 0) {
+          const restoreRes = await restoreActorItemCharges({
+            targetActorUuid: target.uuid,
+            allocations: requested.map(({ itemId, activityId, amount }) => ({
+              itemId,
+              activityId,
+              amount,
+            })),
           });
-          budget -= capped;
+
+          if (restoreRes?.ok) {
+            const actualRestored = Array.isArray(restoreRes.restored)
+              ? restoreRes.restored
+                  .filter((r) => Number(r?.amount) > 0)
+                  .map((r) => {
+                    const matchedReq = requested.find(
+                      (q) =>
+                        q.itemId === r.itemId &&
+                        (q.activityId ?? null) === (r.activityId ?? null),
+                    );
+                    return {
+                      itemId: r.itemId,
+                      activityId: r.activityId ?? null,
+                      amount: r.amount,
+                      name: matchedReq?.name ?? r.name ?? "",
+                    };
+                  })
+              : requested;
+
+            allocations = actualRestored;
+
+            if (allocations.length > 0) {
+              const summary = allocations.map((a) => `${a.name} (+${a.amount})`).join(", ");
+              await createChatMessage({
+                actor: target,
+                content: buildChatCardHtml({
+                  title: epLocalize("OOD_EP.PoeticEnd.Title"),
+                  icon: "fa-solid fa-sparkles",
+                  bodyHtml: `<p>${escapeHtml(epLocalize("OOD_EP.PoeticEnd.RestoredChat", { target: target.name ?? "", summary }))}</p>`,
+                }),
+                flags: {
+                  [EP_FLAGS.CHAT_CARD]: {
+                    type: "poetic-end-restored",
+                    targetActorUuid: target.uuid ?? null,
+                    allocations,
+                  },
+                },
+              });
+            }
+          }
         }
       }
 
-      if (allocations.length > 0) {
-        await restoreActorItemCharges({
-          targetActorUuid: target.uuid,
-          allocations: allocations.map(({ itemId, activityId, amount }) => ({
-            itemId,
-            activityId,
-            amount,
-          })),
-        });
+      results[index] = {
+        targetUuid: target.uuid ?? null,
+        targetName: target.name ?? "",
+        rollTotal,
+        allocations,
+      };
+    };
 
-        const summary = allocations.map((a) => `${a.name} (+${a.amount})`).join(", ");
-        await createChatMessage({
-          actor: target,
-          content: buildChatCardHtml({
-            title: epLocalize("OOD_EP.PoeticEnd.Title"),
-            icon: "fa-solid fa-sparkles",
-            bodyHtml: `<p>${escapeHtml(epLocalize("OOD_EP.PoeticEnd.RestoredChat", { target: target.name ?? "", summary }))}</p>`,
-          }),
-          flags: {
-            [EP_FLAGS.CHAT_CARD]: {
-              type: "poetic-end-restored",
-              targetActorUuid: target.uuid ?? null,
-              allocations,
-            },
-          },
-        });
-      }
-    }
-
-    results.push({
-      targetUuid: target.uuid ?? null,
-      targetName: target.name ?? "",
-      rollTotal,
-      allocations,
+    const buckets = new Map();
+    creaturePlans.forEach((plan, index) => {
+      const bucketKey = resolvePromptOwnerBucket(plan.target);
+      if (!buckets.has(bucketKey)) buckets.set(bucketKey, []);
+      buckets.get(bucketKey).push({ plan, index });
     });
-  }
 
-  return {
-    ok: true,
-    count,
-    cooldownRests,
-    rolls: results,
-    message: summaryMessage,
-  };
+    await Promise.all(
+      Array.from(buckets.values()).map(async (entries) => {
+        for (const { plan, index } of entries) {
+          await processPlan(plan, index);
+        }
+      }),
+    );
+
+    return {
+      ok: true,
+      count,
+      cooldownRests,
+      rolls: results,
+      message: summaryMessage,
+    };
+  } finally {
+    if (bardKey) IN_FLIGHT_POETIC_END.delete(bardKey);
+  }
 }
 
 /**
@@ -740,6 +858,11 @@ export function onPoeticEndPreUseActivity(activity) {
   if (!isPoeticEndActivity(activity)) return undefined;
   const bardActor = resolveActivityActor(activity);
   if (!bardActor) return undefined;
+
+  const bardKey = bardActor.uuid ?? bardActor.id ?? null;
+  if (bardKey && IN_FLIGHT_POETIC_END.has(bardKey)) {
+    return false;
+  }
 
   const restsRemaining = getPoeticEndRestsRemaining(bardActor);
   if (restsRemaining > 0) {

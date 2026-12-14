@@ -534,6 +534,49 @@ export async function openOrCreateEpicChronicle(actor, { renderSheet = true } = 
 
   const work = (async () => {
     let journal = await resolveChronicleJournal(actor);
+    const ownerLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+    const userId = globalThis.game?.user?.id;
+    const defaultOwnership = Number(actor.ownership?.default ?? 0) || 0;
+    const ownership = {
+      default: defaultOwnership >= ownerLevel ? ownerLevel : 0,
+      ...(actor.ownership && typeof actor.ownership === "object" ? actor.ownership : {}),
+      ...(userId ? { [userId]: ownerLevel } : {}),
+    };
+    const ownerUserIds = Array.from(
+      new Set([
+        ...(userId ? [userId] : []),
+        ...Object.entries(ownership)
+          .filter(([uid, lvl]) => uid !== "default" && Number(lvl) >= ownerLevel)
+          .map(([uid]) => uid),
+      ]),
+    );
+
+    if (
+      journal &&
+      journal.isOwner === false &&
+      actor.isOwner !== false &&
+      !globalThis.game?.user?.isGM
+    ) {
+      const syncRes = await createChronicleJournal({
+        actorUuid: actor.uuid ?? null,
+        title: journal.name ?? epLocalize("OOD_EP.Chronicle.Title", { name: actor.name ?? "" }),
+        pages: [],
+        ownerUserIds,
+        defaultOwnership,
+        forceRelay: true,
+      });
+      if (!syncRes?.ok) {
+        if (syncRes?.reason !== "no-gm") {
+          globalThis.ui?.notifications?.warn?.(
+            syncRes?.reason ?? "Could not sync Poetry Chronicle ownership.",
+          );
+        }
+        return null;
+      }
+      journal =
+        (await waitForJournalByUuid(syncRes.journalUuid ?? journal.uuid)) ??
+        (await resolveChronicleJournal(actor));
+    }
 
     if (!journal) {
       if (actor.isOwner === false) return null;
@@ -542,22 +585,6 @@ export async function openOrCreateEpicChronicle(actor, { renderSheet = true } = 
       if (!JournalEntryCls || typeof JournalEntryCls.create !== "function") {
         return null;
       }
-
-      const ownerLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
-      const userId = globalThis.game?.user?.id;
-      const ownership = {
-        default: 0,
-        ...(actor.ownership && typeof actor.ownership === "object" ? actor.ownership : {}),
-        ...(userId ? { [userId]: ownerLevel } : {}),
-      };
-      const ownerUserIds = Array.from(
-        new Set([
-          ...(userId ? [userId] : []),
-          ...Object.entries(ownership)
-            .filter(([uid, lvl]) => uid !== "default" && Number(lvl) >= ownerLevel)
-            .map(([uid]) => uid),
-        ]),
-      );
 
       const title = epLocalize("OOD_EP.Chronicle.Title", { name: actor.name ?? "" });
       const epithetsName = epLocalize("OOD_EP.Chronicle.PageEpithets");
@@ -596,6 +623,7 @@ export async function openOrCreateEpicChronicle(actor, { renderSheet = true } = 
             title,
             pages,
             ownerUserIds,
+            defaultOwnership,
           });
           if (!relayRes?.ok) {
             if (relayRes?.reason !== "no-gm") {

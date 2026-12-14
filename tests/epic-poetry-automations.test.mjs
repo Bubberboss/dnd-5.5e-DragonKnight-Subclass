@@ -18,10 +18,12 @@ import {
   EP_SETTINGS,
   EP_SUBCLASS_IDENTIFIER,
   MODULE_ID,
+  getBardInspirationDie,
   getVerseCount,
 } from "../scripts/epic-poetry/constants.mjs";
 import {
   applyEffectToActor,
+  createChronicleJournal,
   grantTempHpOrHeal,
   promptOwnerChoice,
   registerEpicPoetrySocket,
@@ -52,7 +54,9 @@ import {
   onIngenuityPreRollD20Test,
   onIngenuityPreRollSavingThrow,
   onInspirationalPostUseActivity,
+  onInspirationalPreRollFormula,
   onInspirationalRenderChatMessageHTML,
+  onInspirationalRollFormula,
   onPowerPreRollAttack,
   onPowerRollAttack,
   onProtectionPreUpdateActor,
@@ -1573,6 +1577,302 @@ test("Epic Poetry second-audit regression: single BI Irony button, valid picker 
     reloadedRoot.appendChild(reloadedBtn);
     onEpicVersesRenderChatMessageHTML(promptMsg, reloadedRoot);
     assert.equal(reloadedBtn.disabled, true, "Used Reaction Prompt button must stay disabled after reload");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Epic Poetry review round 3: Tragedy heals downed ally over stale enemy target, shorthand d8 normalizes to 1d8, and Lv 3-5 rollFormula triggers Irony", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    registerEpicPoetrySocket();
+    registerEpicVerses();
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENABLE_REACTION_PROMPTS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.AUTO_ARMORED_POET_RANGE_CHECK, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.PROMPT_POETRY_CHRONICLE, { default: false });
+
+    const bard = env.addActor(
+      makeBard({ id: "aud3Bard00000001", level: 3, cha: 18, biMax: 4, biSpent: 0, verseCount: 0 })
+    );
+    // Simulate real dnd5e 6.1.2 ScaleValueTypeDice returning shorthand "d6" / "d8"
+    bard.system.scale = { bard: { inspiration: { formula: "d8", faces: 8, number: null } } };
+
+    const downedAlly = env.addActor(
+      makeAlly({ id: "aud3Ally00000001", name: "Leonidas", hp: 0, maxHp: 35, isOwner: true })
+    );
+    const enemy = env.addActor(
+      makeAlly({ id: "aud3Foe000000001", name: "Hydra", hp: 40, maxHp: 120, isOwner: true })
+    );
+    enemy.type = "npc";
+    enemy.hasPlayerOwner = false;
+    enemy.prototypeToken = { disposition: -1 };
+
+    // 1. Shorthand "d8" normalizes cleanly to "1d8"
+    assert.equal(getBardInspirationDie(bard), "1d8");
+
+    // 2. Tragedy triggered while enemy is still targeted must heal downedAlly, NOT enemy
+    env.game.user.targets.add({ actor: enemy });
+    const res = await composeEpicVerse({
+      bardActor: bard,
+      kind: "tragedy",
+      triggerActor: downedAlly,
+      triggerWithin5Ft: true,
+      healRollTotal: 6,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(downedAlly.system.attributes.hp.value, 6, "Downed ally must be healed by Tragedy");
+    assert.equal(enemy.system.attributes.hp.value, 40, "Stale targeted enemy must NOT be healed by Tragedy");
+
+    // 3. Level 3-5 native Bardic Inspiration UtilityActivity rollFormula triggers whispered Irony prompt
+    const beforeCount = env.messages.length;
+    const biItem = bard.items.get("itmBI00000000001");
+    const inspireAct = biItem.system.activities.get("actInspire000001");
+    env.Hooks.callAll("dnd5e.rollFormula", [{ total: 5 }], { subject: inspireAct });
+    await new Promise((r) => setTimeout(r, 10));
+    const ironyMsgs = env.messages
+      .slice(beforeCount)
+      .filter((m) => m.flags?.[MODULE_ID]?.[EP_FLAGS.CHAT_CARD]?.kind === "irony");
+    assert.equal(ironyMsgs.length, 1, "Native Lv 3-5 BI rollFormula must whisper an Irony reaction prompt");
+    assert.equal(ironyMsgs[0].flags[MODULE_ID][EP_FLAGS.CHAT_CARD].penalty, 5);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Epic Poetry final 4-agent sweep (Lv 3): TokenDocument unwrap+elevation, downed/self Tragedy guard, 0-BI unknown-range prompt, hidden token suppression, Tragedy messageConfig.create=false, and midi-qol system.changes", async () => {
+  const env = createFoundryEnvironment({ isGM: true });
+  try {
+    registerEpicPoetrySocket();
+    registerEpicVerses();
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENABLE_REACTION_PROMPTS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.AUTO_ARMORED_POET_RANGE_CHECK, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.PROMPT_POETRY_CHRONICLE, { default: false });
+
+    const bard = env.addActor(
+      makeBard({ id: "swp3Bard00000001", level: 6, cha: 18, biMax: 4, biSpent: 0, verseCount: 15 })
+    );
+    const ally = env.addActor(makeAlly({ id: "swp3Ally00000001", name: "Patroclus", hp: 20, maxHp: 35 }));
+    const foe = env.addActor(makeAlly({ id: "swp3Foe000000001", name: "Harpy", hp: 30, maxHp: 30 }));
+    foe.type = "npc";
+    foe.hasPlayerOwner = false;
+    foe.prototypeToken = { disposition: -1 };
+
+    // A1-1: TokenDocument from getActiveTokens(true, true) unwraps .object and passes elevation to measurePath
+    let seenPoints = null;
+    env.canvas.grid.measurePath = (pts) => {
+      seenPoints = pts;
+      const dx = (pts[1].x - pts[0].x) / 20;
+      const dy = (pts[1].y - pts[0].y) / 20;
+      const dz = (pts[1].elevation ?? 0) - (pts[0].elevation ?? 0);
+      return { distance: Math.hypot(dx, dy, dz) };
+    };
+    const bardPlaceable = { id: "tokBard", center: { x: 50, y: 50 }, document: { id: "tokBard", elevation: 0, hidden: false }, actor: bard };
+    const foePlaceable = { id: "tokFoe", center: { x: 50, y: 50 }, document: { id: "tokFoe", elevation: 60, hidden: false }, actor: foe };
+    bard.getActiveTokens = () => [{ id: "tokBard", x: 0, y: 0, object: bardPlaceable }];
+    foe.getActiveTokens = () => [{ id: "tokFoe", x: 0, y: 0, object: foePlaceable }];
+
+    assert.equal(isWithinArmoredPoetRange(bard, foe), false, "Flying foe 60 ft above must NOT be within 5 ft");
+    assert.equal(seenPoints[0].x, 50, "TokenDocument must unwrap .object center");
+    assert.equal(seenPoints[1].elevation, 60, "Elevation must be included in measurePath waypoints");
+
+    // A1-2: Downed 0-HP Bard cannot trigger or self-target Tragedy
+    bard.system.attributes.hp.value = 0;
+    const selfPrompts = await triggerTragedyPromptForActor(bard);
+    assert.equal(selfPrompts.length, 0, "0-HP Bard must never receive a self-Tragedy prompt");
+    const downedRes = await composeEpicVerse({ bardActor: bard, kind: "tragedy", targets: [ally], triggerWithin5Ft: true });
+    assert.equal(downedRes.ok, false);
+    assert.equal(downedRes.reason, "incapacitated");
+
+    // Restore Bard HP; self-target and hostile enemy targets must still be rejected for Tragedy (A1-2 & A1-3)
+    bard.system.attributes.hp.value = 40;
+    const selfTargetRes = await composeEpicVerse({ bardActor: bard, kind: "tragedy", targets: [bard], triggerWithin5Ft: true });
+    assert.equal(selfTargetRes.ok, false);
+    assert.equal(selfTargetRes.reason, "invalid-target");
+
+    const enemyTragedyRes = await composeEpicVerse({ bardActor: bard, kind: "tragedy", targets: [foe], triggerWithin5Ft: true });
+    assert.equal(enemyTragedyRes.ok, false);
+    assert.equal(enemyTragedyRes.reason, "invalid-target");
+
+    // A1-4: 0 BI + unmeasured range (within5Ft === null) still posts reaction prompt
+    const biItem = bard.items.get("itmBI00000000001");
+    biItem.system.uses.spent = 4;
+    biItem.system.uses.value = 0;
+    env.game.settings.set(MODULE_ID, EP_SETTINGS.AUTO_ARMORED_POET_RANGE_CHECK, false);
+    const beforeZeroBi = env.messages.length;
+    env.Hooks.callAll("dnd5e.rollAttack", [{ terms: [{ faces: 20, results: [{ result: 1, active: true }] }] }], { subject: { actor: foe } });
+    await new Promise((r) => setTimeout(r, 10));
+    const zeroBiCards = env.messages.slice(beforeZeroBi).filter((m) => m.flags?.[MODULE_ID]?.[EP_FLAGS.CHAT_CARD]?.kind === "comedy");
+    assert.equal(zeroBiCards.length, 1, "0-BI Bard with unknown range must still receive reaction prompt");
+
+    // A1-5: Hidden token Nat 1 must NOT whisper reaction prompt
+    foePlaceable.document.hidden = true;
+    const beforeHidden = env.messages.length;
+    env.Hooks.callAll("dnd5e.rollAttack", [{ terms: [{ faces: 20, results: [{ result: 1, active: true }] }] }], { subject: { actor: foe } });
+    await new Promise((r) => setTimeout(r, 10));
+    const hiddenCards = env.messages.slice(beforeHidden).filter((m) => m.flags?.[MODULE_ID]?.[EP_FLAGS.CHAT_CARD]?.type === "reaction-prompt");
+    assert.equal(hiddenCards.length, 0, "Hidden enemy token must not leak reaction prompts");
+    foePlaceable.document.hidden = false;
+
+    // A1-6 / A4-2: onEpicVersesPreUseActivity suppresses native Tragedy usage card (messageConfig.create = false)
+    biItem.system.uses.spent = 0;
+    biItem.system.uses.value = 4;
+    const tragedyAct = bard.items.get("itmEpicVerses001").system.activities.get("actTragedy000001");
+    const uCfg = { targets: [ally], triggerWithin5Ft: true };
+    const mCfg = { create: true };
+    assert.equal(onEpicVersesPreUseActivity(tragedyAct, uCfg, {}, mCfg), undefined);
+    assert.equal(uCfg.subsequentActions, false);
+    assert.equal(mCfg.create, false);
+
+    // A1-7: midi-qol active puts disadvantage.all into Foundry v14 system.changes (not effect.flags)
+    foePlaceable.document.elevation = 0;
+    env.game.modules.set("midi-qol", { id: "midi-qol", active: true });
+    const midiRes = await composeEpicVerse({ bardActor: bard, kind: "comedy", targets: [foe], triggerWithin5Ft: true });
+    assert.equal(midiRes.ok, true);
+    const comedyEff = Array.from(foe.effects.values()).find((e) => e.flags?.[MODULE_ID]?.[EP_FLAGS.ONE_SHOT_EFFECT]?.kind === "comedy");
+    assert.ok(comedyEff);
+    assert.equal(comedyEff.flags["midi-qol"], undefined, "midi-qol must not be written to effect.flags");
+    assert.ok(
+      comedyEff.system.changes.some((c) => c.key === "flags.midi-qol.disadvantage.all" && c.type === "override" && c.phase === "initial"),
+      "midi-qol compat must use Foundry v14 system.changes"
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Epic Poetry final 4-agent sweep (Lv 6, Lv 14, Socket & Chronicle): native BI rollFormula Foresight/expiry, picker Cancel refund via deltas, Protection post-dialog re-validation, Ingenuity suppression, 2024 Paladin's Smite spell eligibility, Poetic End guards, socket try/catch, and Chronicle ownership sync", async () => {
+  const env = createFoundryEnvironment({ isGM: true });
+  try {
+    registerEpicPoetrySocket();
+    registerInspirationalVerses();
+    registerPoeticEnd();
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENFORCE_VERSE_THRESHOLDS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENABLE_REACTION_PROMPTS, { default: true });
+
+    const bard = env.addActor(
+      makeBard({ id: "swp6Bard00000001", level: 14, cha: 18, biMax: 4, biSpent: 0, verseCount: 120 })
+    );
+    const ally = env.addActor(makeAlly({ id: "swp6Ally00000001", name: "Achilles", hp: 20, maxHp: 40 }));
+    const biItem = bard.items.get("itmBI00000000001");
+    const inspireAct = biItem.system.activities.get("actInspire000001");
+
+    // A2-1: Native dnd5e Inspire rollFormula upgrades Foresight to min5 and expends epInspiration
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "foresight" });
+    env.game.user.character = ally;
+    const rollCfg = { subject: inspireAct, rolls: [{ parts: ["@scale.bard.inspiration"] }] };
+    onInspirationalPreRollFormula(rollCfg);
+    assert.equal(rollCfg.rolls[0].parts[0], "1d10min5", "Native BI rollFormula must upgrade Foresight with min5");
+    await onInspirationalRollFormula([{ total: 6 }], { subject: inspireAct });
+    assert.equal(ally.effects.size, 0, "Native BI rollFormula must expend active epInspiration effect");
+
+    // A2-2: Picker cancel refunds BI via activity.refund(results.message.system.deltas) and clears deltas
+    let refundedArg = null;
+    inspireAct.refund = async (deltas) => {
+      refundedArg = deltas;
+      biItem.system.uses.spent = Math.max(0, biItem.system.uses.spent - 1);
+    };
+    biItem.system.uses.spent = 1;
+    const mockDeltas = { actor: [], item: { [biItem.id]: [{ keyPath: "system.uses.spent", delta: 1 }] } };
+    let clearedDeltas = false;
+    const mockMsg = {
+      system: { deltas: mockDeltas },
+      async update(u) {
+        if (u["system.deltas"] === null) clearedDeltas = true;
+      },
+    };
+    env.DialogV2.queueResult("cancel");
+    const cancelRes = await onInspirationalPostUseActivity(inspireAct, {}, { message: mockMsg }, { targetActor: ally });
+    assert.equal(cancelRes.ok, false);
+    assert.equal(cancelRes.reason, "cancelled");
+    assert.strictEqual(refundedArg, mockDeltas, "Refund must pass results.message.system.deltas (not results.updates)");
+    assert.equal(clearedDeltas, true, "Message deltas must be cleared after refund");
+    assert.equal(biItem.system.uses.spent, 0);
+
+    // A2-3: Protection aborts without overwriting HP if healed above 0 while dialog is open
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "protection" });
+    ally.system.attributes.hp.value = 0;
+    const origWait = env.DialogV2.wait;
+    env.DialogV2.wait = async () => {
+      // Simulate Healing Word bringing ally to 12 HP while player is deciding
+      ally.system.attributes.hp.value = 12;
+      return true;
+    };
+    const healedRes = await handleProtectionZeroHpIntercept(ally, { system: { attributes: { hp: { value: 0 } } } }, { previousHp: 20 });
+    env.DialogV2.wait = origWait;
+    assert.equal(healedRes.ok, false);
+    assert.equal(healedRes.reason, "already-healed");
+    assert.equal(ally.system.attributes.hp.value, 12, "Protection must not overwrite Healing Word HP downward");
+
+    // A2-4: Ingenuity respects advantage-suppressing ActiveEffect (rollOpts.advantage === false)
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "ingenuity" });
+    const suppressedCfg = {
+      subject: ally,
+      ability: "int",
+      rolls: [{ options: { advantage: false, disadvantage: true } }],
+    };
+    onIngenuityPreRollSavingThrow(suppressedCfg);
+    assert.equal(suppressedCfg.advantage, undefined, "Suppressed advantage must not be overwritten with config.advantage = true");
+
+    // A3-1: Poetic End includes 2024 Paladin's Smite granted spell (sourceItem: feat:paladins-smite) while excluding bare spells and Mystic Arcanum
+    ally.items.set("splSmite00000001", {
+      id: "splSmite00000001",
+      name: "Divine Smite",
+      type: "spell",
+      system: {
+        identifier: "divine-smite",
+        sourceItem: "feat:paladins-smite",
+        uses: { max: 1, spent: 1, recovery: [{ period: "lr", type: "recoverAll" }] },
+      },
+      async update() {},
+    });
+    ally.items.set("splMystic0000001", {
+      id: "splMystic0000001",
+      name: "Mass Suggestion",
+      type: "spell",
+      system: {
+        identifier: "mass-suggestion",
+        sourceItem: "feat:mystic-arcanum",
+        uses: { max: 1, spent: 1, recovery: [{ period: "lr", type: "recoverAll" }] },
+      },
+      async update() {},
+    });
+    const eligible = getEligiblePoeticEndItems(ally);
+    assert.ok(eligible.some((e) => e.itemId === "splSmite00000001"), "2024 Paladin's Smite spell must be eligible for Poetic End");
+    assert.equal(eligible.some((e) => e.itemId === "splMystic0000001"), false, "Mystic Arcanum spell must remain excluded");
+
+    // A3-4: Local fast-path deleteEmbeddedDocuments throwing returns { ok: false } cleanly
+    const origDelete = ally.deleteEmbeddedDocuments.bind(ally);
+    ally.deleteEmbeddedDocuments = async () => {
+      throw new Error("ActiveEffect does not exist");
+    };
+    const safeRem = await removeEffectsFromActor({ targetActorUuid: ally.uuid, matchFlagKey: EP_FLAGS.INSPIRATION });
+    ally.deleteEmbeddedDocuments = origDelete;
+    assert.equal(safeRem.ok, false);
+    assert.ok(safeRem.reason.includes("does not exist"));
+
+    // A4-1: Existing GM-created Chronicle updates ownership when player owner syncs
+    const existingJournal = {
+      id: "jrnChronicle0001",
+      uuid: "JournalEntry.jrnChronicle0001",
+      name: "Chronicle",
+      ownership: { default: 0, userGM: 3 },
+      flags: { [MODULE_ID]: { chronicleActorUuid: bard.uuid } },
+      getFlag(scope, key) {
+        return this.flags?.[scope]?.[key];
+      },
+      async update(changes) {
+        if (changes.ownership) this.ownership = changes.ownership;
+      },
+    };
+    env.game.journal = new Map([[existingJournal.id, existingJournal]]);
+    const syncRes = await createChronicleJournal({
+      actorUuid: bard.uuid,
+      title: "Chronicle",
+      ownerUserIds: ["usrPlayer1"],
+      defaultOwnership: 0,
+    });
+    assert.equal(syncRes.ok, true);
+    assert.equal(existingJournal.ownership.usrPlayer1, 3, "Existing Chronicle must grant OWNER to newly added player owner");
   } finally {
     env.cleanup();
   }

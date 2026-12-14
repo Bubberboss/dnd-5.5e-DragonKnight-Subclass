@@ -297,17 +297,24 @@ export function getBardInspirationItem(actor) {
  * @param {any} actor
  * @returns {string}
  */
+function normalizeDieFormula(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "";
+  return /^d\d+/i.test(trimmed) ? `1${trimmed}` : trimmed;
+}
+
 export function getBardInspirationDie(actor) {
   const scale = actor?.system?.scale?.bard?.inspiration;
   if (typeof scale === "string" && scale.trim()) {
-    return scale.trim();
+    return normalizeDieFormula(scale);
   }
   if (scale && typeof scale === "object") {
     if (typeof scale.formula === "string" && scale.formula.trim()) {
-      return scale.formula.trim();
+      return normalizeDieFormula(scale.formula);
     }
     if (Number.isFinite(Number(scale.faces)) && Number(scale.faces) > 0) {
-      return `1d${Number(scale.faces)}`;
+      const count = Number.isFinite(Number(scale.number)) && Number(scale.number) > 0 ? Number(scale.number) : 1;
+      return `${count}d${Number(scale.faces)}`;
     }
   }
 
