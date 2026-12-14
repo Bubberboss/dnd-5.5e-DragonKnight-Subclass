@@ -31,6 +31,7 @@ import {
   promptOwnerChoice,
   registerSocketDialogHandler,
   removeEffectsFromActor,
+  updateChatCardFlag,
 } from "./socket.mjs";
 
 const REGISTERED_HOOKS = new WeakSet();
@@ -208,10 +209,18 @@ function getActiveInspirationEffect(actor) {
 function isWeaponOrUnarmedAttack(configOrData) {
   const subject = configOrData?.subject ?? null;
   const item = subject?.item ?? configOrData?.item ?? null;
+  const rawAttackMode = String(configOrData?.attackMode ?? "").trim().toLowerCase();
+  const attackModeAsActionType =
+    rawAttackMode === "mwak" ||
+    rawAttackMode === "rwak" ||
+    rawAttackMode === "msak" ||
+    rawAttackMode === "rsak"
+      ? rawAttackMode
+      : "";
   const actionType = String(
-    configOrData?.attackMode ??
-      subject?.actionType ??
+    subject?.actionType ??
       item?.system?.actionType ??
+      attackModeAsActionType ??
       "",
   )
     .trim()
@@ -689,7 +698,10 @@ export async function rollAndExpendBardicInspiration(targetActor) {
 
   const { effect, data } = active;
   const baseDie = String(data.dieFormula || "1d6").trim();
-  const formula = data.verseKey === "foresight" ? `${baseDie}min5` : baseDie;
+  const formula =
+    data.verseKey === "foresight"
+      ? baseDie.replace(/(\d*d\d+)(?!\w*min\d)/i, "$1min5")
+      : baseDie;
   const { total } = await evaluateDiceFormula(formula);
 
   const effectId = effect.id ?? effect._id ?? null;
@@ -758,7 +770,12 @@ export function onIngenuityPreRollSavingThrow(config) {
     .trim()
     .toLowerCase();
   if (ability === "int" || ability === "cha") {
-    config.advantage = true;
+    const hasDisadvantageOverride =
+      config.disadvantage === true ||
+      config.rolls?.[0]?.options?.advantageMode === -1;
+    if (!hasDisadvantageOverride) {
+      config.advantage = true;
+    }
   } else if (ability === "wis") {
     config.rolls ??= [{}];
     config.rolls[0] ??= {};
@@ -846,7 +863,13 @@ export async function onPowerRollAttack(rolls, data = {}) {
 
   const oldLowerDie = Math.min(...values);
   const oldHigherDie = Math.max(...values);
-  const oldTotal = Number(primaryRoll.total ?? oldHigherDie) || oldHigherDie;
+  const parsedTotal = Number(primaryRoll.total);
+  const oldTotal =
+    primaryRoll.total !== null &&
+    primaryRoll.total !== undefined &&
+    Number.isFinite(parsedTotal)
+      ? parsedTotal
+      : oldHigherDie;
   const modifierDelta = oldTotal - oldHigherDie;
 
   const btnLabel = epLocalize("OOD_EP.Chat.PowerRerollBtn");
@@ -900,10 +923,18 @@ export async function handlePowerAdvantageReroll(message, button = null) {
   const modifierDelta = Number(cardFlags.modifierDelta ?? 0);
   const newTotal = Math.max(oldHigherDie, newRoll) + modifierDelta;
 
-  if (message && message.isOwner !== false && typeof message.update === "function") {
-    await message.update({
+  if (message) {
+    const flagUpdate = {
       [`flags.${MODULE_ID}.${EP_FLAGS.CHAT_CARD}.used`]: true,
-    });
+    };
+    if (message.isOwner !== false && typeof message.update === "function") {
+      await message.update(flagUpdate);
+    } else if (message.isOwner === false && (message.id ?? message._id)) {
+      await updateChatCardFlag({
+        messageId: message.id ?? message._id,
+        updates: flagUpdate,
+      });
+    }
   }
 
   const bodyText = epLocalize("OOD_EP.Chat.PowerRerolled", {
@@ -989,6 +1020,11 @@ async function handleProtectionDialogChoice(ctx = {}) {
 export async function handleProtectionZeroHpIntercept(actor, changes = {}, options = {}) {
   if (!actor) return { ok: false, reason: "no-actor" };
 
+  const actorKey = actor.uuid ?? actor.id;
+  const hasCachedPrevHp = Boolean(actorKey && PRE_HP_CACHE.has(actorKey));
+  const cachedPrevHp = hasCachedPrevHp ? PRE_HP_CACHE.get(actorKey) : undefined;
+  if (actorKey) PRE_HP_CACHE.delete(actorKey);
+
   const active = getActiveInspirationEffect(actor);
   if (!active || active.data.verseKey !== "protection") {
     return { ok: false, reason: "no-protection" };
@@ -1001,11 +1037,8 @@ export async function handleProtectionZeroHpIntercept(actor, changes = {}, optio
     return { ok: false, reason: "above-zero" };
   }
 
-  const actorKey = actor.uuid ?? actor.id;
-  if (actorKey && PRE_HP_CACHE.has(actorKey)) {
-    const prevHp = PRE_HP_CACHE.get(actorKey);
-    PRE_HP_CACHE.delete(actorKey);
-    if (Number(prevHp) <= 0) {
+  if (hasCachedPrevHp) {
+    if (Number(cachedPrevHp) <= 0) {
       return { ok: false, reason: "already-at-zero" };
     }
   } else if (options?.previousHp !== undefined && Number(options.previousHp) <= 0) {
@@ -1029,6 +1062,7 @@ export async function handleProtectionZeroHpIntercept(actor, changes = {}, optio
     });
 
     if (!promptRes?.ok || !promptRes?.result) {
+      globalThis.Hooks?.callAll?.("oodEpProtectionDeclined", actor);
       return { ok: false, reason: "declined" };
     }
 
@@ -1116,6 +1150,8 @@ export async function onInspirationalPostUseActivity(activity, _usageConfig, _re
 
 export function onProtectionPreUpdateActor(actor, changes) {
   if (!actor) return;
+  const active = getActiveInspirationEffect(actor);
+  if (!active || active.data.verseKey !== "protection") return;
   const newHp =
     changes?.system?.attributes?.hp?.value ??
     globalThis.foundry?.utils?.getProperty?.(changes, "system.attributes.hp.value");
@@ -1178,22 +1214,28 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
         const bard = resolveUuidSync(cardFlags.bardUuid);
         if (!bard || (bard.isOwner === false && !globalThis.game?.user?.isGM)) return;
         const ally = resolveUuidSync(cardFlags.targetActorUuid);
-        const apiCompose = globalThis.game?.modules?.get?.(MODULE_ID)?.api?.composeEpicVerse;
-        if (typeof apiCompose === "function") {
-          await apiCompose({
-            bardActor: bard,
-            kind: "irony",
-            triggerActor: ally,
-            penalty: cardFlags.biRollTotal,
-          });
-        } else {
-          const mod = await import("./epic-verses.mjs").catch(() => null);
-          await mod?.composeEpicVerse?.({
-            bardActor: bard,
-            kind: "irony",
-            triggerActor: ally,
-            penalty: cardFlags.biRollTotal,
-          });
+        button.disabled = true;
+        let res = null;
+        try {
+          const apiCompose = globalThis.game?.modules?.get?.(MODULE_ID)?.api?.composeEpicVerse;
+          if (typeof apiCompose === "function") {
+            res = await apiCompose({
+              bardActor: bard,
+              kind: "irony",
+              triggerActor: ally,
+              penalty: cardFlags.biRollTotal,
+            });
+          } else {
+            const mod = await import("./epic-verses.mjs").catch(() => null);
+            res = await mod?.composeEpicVerse?.({
+              bardActor: bard,
+              kind: "irony",
+              triggerActor: ally,
+              penalty: cardFlags.biRollTotal,
+            });
+          }
+        } finally {
+          if (!res?.ok) button.disabled = false;
         }
       }
     });

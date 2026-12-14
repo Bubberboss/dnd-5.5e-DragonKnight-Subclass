@@ -39,6 +39,7 @@ import {
   onEpicVersesPreUseActivity,
   registerBiRollOutcome,
   registerEpicVerses,
+  triggerTragedyPromptForActor,
 } from "../scripts/epic-poetry/epic-verses.mjs";
 import {
   applyInspirationalVerse,
@@ -50,8 +51,11 @@ import {
   onIngenuityPreRollD20Test,
   onIngenuityPreRollSavingThrow,
   onInspirationalPostUseActivity,
+  onInspirationalRenderChatMessageHTML,
   onPowerPreRollAttack,
   onPowerRollAttack,
+  onProtectionPreUpdateActor,
+  onProtectionUpdateActor,
   registerInspirationalVerses,
   rollAndExpendBardicInspiration,
 } from "../scripts/epic-poetry/inspirational-verses.mjs";
@@ -968,6 +972,481 @@ test("Epic Poetry Main: initializeModule & onReady register all 5 settings and e
 
     const freshApi = createModuleApi();
     assert.equal(typeof freshApi.epicPoetry.openOrCreateEpicChronicle, "function");
+  } finally {
+    env.cleanup();
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/*  6. Regression Tests (#31 & #32 Fixes)                                     */
+/* -------------------------------------------------------------------------- */
+
+test("Epic Poetry Socket regression: stale effectIds guard, socketlib rejections & GM fallback, GM self-relay, and null max HP / empty setExactHp", async () => {
+  const env = createFoundryEnvironment({ isGM: false, userId: "player1" });
+  try {
+    registerEpicPoetrySocket();
+    env.addUser({ id: "gm1", isGM: true, active: true });
+    env.addUser({ id: "player2", isGM: false, active: true });
+
+    // 1. removeEffectsFromActor with stale effectIds on empty effects never calls deleteEmbeddedDocuments
+    const owned = env.addActor(
+      makeAlly({ id: "regSockOwn000001", hp: 5, maxHp: null, isOwner: true })
+    );
+    owned.system.attributes.hp.effectiveMax = 0;
+    let deleteCalls = 0;
+    const origDelete = owned.deleteEmbeddedDocuments.bind(owned);
+    owned.deleteEmbeddedDocuments = async (...args) => {
+      deleteCalls += 1;
+      return origDelete(...args);
+    };
+    const remStale = await removeEffectsFromActor({
+      targetActorUuid: owned.uuid,
+      effectIds: ["staleEff00000001"],
+    });
+    assert.equal(remStale.ok, true);
+    assert.deepEqual(remStale.removedIds, []);
+    assert.equal(deleteCalls, 0, "Must never call deleteEmbeddedDocuments when actor.effects is empty");
+
+    // 2. grantTempHpOrHeal with hp.max = null (effectiveMax = 0) heals instead of clamping to 0,
+    //    and setExactHp: "" does not zero HP
+    const healNullMax = await grantTempHpOrHeal({
+      targetActorUuid: owned.uuid,
+      healAmount: 7,
+    });
+    assert.equal(healNullMax.ok, true);
+    assert.equal(healNullMax.hp, 12);
+    assert.equal(owned.system.attributes.hp.value, 12);
+
+    const emptyExact = await grantTempHpOrHeal({
+      targetActorUuid: owned.uuid,
+      setExactHp: "",
+    });
+    assert.equal(emptyExact.ok, true);
+    assert.equal(owned.system.attributes.hp.value, 12, "Empty setExactHp must not zero HP");
+
+    // 3. socketlib executeAsGM / executeAsUser rejections return { ok: false } cleanly and promptOwnerChoice falls back to GM
+    const unownedNpc = env.addActor({
+      _id: "regSockNpc000001",
+      name: "Cyclops",
+      type: "npc",
+      isOwner: false,
+      system: { attributes: { hp: { value: 30, max: 30, temp: 0 } } },
+    });
+    const player2Actor = env.addActor(
+      makeAlly({ id: "regSockP2Act0001", isOwner: false, ownership: { player2: 3 } })
+    );
+
+    const userExecTargets = [];
+    let gmExecShouldReject = false;
+    globalThis.socketlib = {
+      registerModule() {
+        return {
+          register() {},
+          async executeAsGM() {
+            throw new Error("SocketlibNoGMConnectedError");
+          },
+          async executeAsUser(_action, targetUserId) {
+            userExecTargets.push(targetUserId);
+            if (targetUserId === "player2") throw new Error("SocketlibInvalidUserError");
+            if (gmExecShouldReject) throw new Error("GMDisconnected");
+            return { ok: true, result: "gm-fallback-ok" };
+          },
+        };
+      },
+    };
+
+    const gmRejectRes = await applyEffectToActor({
+      targetActorUuid: unownedNpc.uuid,
+      effectData: { name: "Blocked", system: { changes: [] } },
+    });
+    assert.equal(gmRejectRes.ok, false);
+    assert.equal(gmRejectRes.reason, "SocketlibNoGMConnectedError");
+
+    const promptFallback = await promptOwnerChoice({
+      targetActorUuid: player2Actor.uuid,
+      dialogType: "ep-test",
+      payload: {},
+    });
+    assert.deepEqual(userExecTargets, ["player2", "gm1"]);
+    assert.equal(promptFallback.ok, true);
+    assert.equal(promptFallback.result, "gm-fallback-ok");
+
+    gmExecShouldReject = true;
+    const bothReject = await promptOwnerChoice({
+      targetActorUuid: player2Actor.uuid,
+      dialogType: "ep-test",
+      payload: {},
+    });
+    assert.equal(bothReject.ok, false);
+    assert.equal(bothReject.reason, "GMDisconnected");
+  } finally {
+    delete globalThis.socketlib;
+    env.cleanup();
+  }
+
+  // 4. GM self-relay executes directly without emitting/hanging on game.socket
+  const gmEnv = createFoundryEnvironment({ isGM: true, userId: "gmSelf" });
+  try {
+    registerEpicPoetrySocket();
+    const unownedByFlag = gmEnv.addActor({
+      _id: "regGmSelfNpc0001",
+      name: "Harpy",
+      type: "npc",
+      isOwner: false,
+      system: { attributes: { hp: { value: 20, max: 20, temp: 0 } } },
+    });
+    const res = await applyEffectToActor({
+      targetActorUuid: unownedByFlag.uuid,
+      effectData: { name: "Direct GM Self-Relay", system: { changes: [] } },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(unownedByFlag.effects.size, 1);
+    assert.equal(gmEnv.socketEmitted.length, 0, "GM self-relay must not emit via game.socket");
+  } finally {
+    gmEnv.cleanup();
+  }
+});
+
+test("Epic Poetry Lv 3 regression: Tragedy subsequentActions=false, rollSavingThrow+rollDeathSave/rollConcentration dedup, preConfigureInitiative, Protection vs Tragedy, Armored Poet cancel, preUse no-targets, and token disposition override", async () => {
+  const env = createFoundryEnvironment({ isGM: false, userId: "player1" });
+  try {
+    registerEpicPoetrySocket();
+    registerEpicVerses();
+    registerInspirationalVerses();
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENABLE_REACTION_PROMPTS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.AUTO_ARMORED_POET_RANGE_CHECK, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.PROMPT_POETRY_CHRONICLE, { default: false });
+
+    const bard = env.addActor(
+      makeBard({ id: "regLv3Bard000001", level: 6, cha: 18, biMax: 4, biSpent: 0, verseCount: 2 })
+    );
+    const ally = env.addActor(makeAlly({ id: "regLv3Ally000001", name: "Patroclus", hp: 0, maxHp: 30 }));
+    env.addCanvasToken(bard, { id: "regTokBard", x: 0, y: 0 });
+    env.addCanvasToken(ally, { id: "regTokAlly", x: 100, y: 0 });
+
+    // 1. Dismissing Armored Poet DialogV2.confirm (null) cancels composeEpicVerse cleanly,
+    //    and preUseActivity blocks when no targets are selected
+    const excelAct = bard.items.get("itmEpicVerses001").system.activities.get("actExcellence001");
+    env.game.user.targets = new Set();
+    assert.equal(onEpicVersesPreUseActivity(excelAct, {}), false, "preUseActivity must block with no targets");
+
+    const noTokenAlly = env.addActor(makeAlly({ id: "regNoTokAlly0001", name: "Odysseus" }));
+    const spentBefore = bard.items.get("itmBI00000000001").system.uses.spent;
+    const versesBefore = getVerseCount(bard);
+    env.DialogV2.queueResult(null);
+    const cancelRes = await composeEpicVerse({
+      bardActor: bard,
+      kind: "excellence",
+      targets: [noTokenAlly],
+    });
+    assert.equal(cancelRes.ok, false);
+    assert.equal(cancelRes.reason, "cancelled");
+    assert.equal(bard.items.get("itmBI00000000001").system.uses.spent, spentBefore);
+    assert.equal(getVerseCount(bard), versesBefore);
+
+    // 2. Tragedy sets usageConfig.subsequentActions = false on preUseActivity and postUseActivity
+    const tragedyAct = bard.items.get("itmEpicVerses001").system.activities.get("actTragedy000001");
+    const preCfg = { triggerActor: ally };
+    assert.equal(onEpicVersesPreUseActivity(tragedyAct, preCfg), undefined);
+    assert.equal(preCfg.subsequentActions, false);
+
+    const postCfg = { triggerActor: ally };
+    env.Roll.queueResult(6);
+    const tragRes = await onEpicVersesPostUseActivity(tragedyAct, postCfg, {});
+    assert.equal(postCfg.subsequentActions, false);
+    assert.equal(tragRes.ok, true);
+    assert.equal(tragRes.healAmount, 6);
+    assert.equal(ally.system.attributes.hp.value, 6);
+
+    // 3. Firing rollSavingThrow + rollDeathSave (and rollSavingThrow + rollConcentration) with same rolls array
+    //    only triggers 1 Reaction prompt and 1 effect removal
+    let deleteCalls = 0;
+    const origDelete = ally.deleteEmbeddedDocuments.bind(ally);
+    ally.deleteEmbeddedDocuments = async (...args) => {
+      deleteCalls += 1;
+      return origDelete(...args);
+    };
+
+    await applyEffectToActor({
+      targetActorUuid: ally.uuid,
+      effectData: {
+        name: "Excellence One-Shot",
+        flags: { [MODULE_ID]: { [EP_FLAGS.ONE_SHOT_EFFECT]: { kind: "excellence", bardUuid: bard.uuid } } },
+        system: { changes: [] },
+      },
+    });
+    const beforeMsgs = env.messages.length;
+    const sharedDeathRolls = [{ terms: [{ faces: 20, results: [{ result: 20, active: true }] }] }];
+    env.Hooks.callAll("dnd5e.rollSavingThrow", sharedDeathRolls, { subject: ally });
+    env.Hooks.callAll("dnd5e.rollDeathSave", sharedDeathRolls, { subject: ally });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(env.messages.length - beforeMsgs, 1, "SavingThrow + DeathSave must trigger only 1 prompt");
+    assert.equal(deleteCalls, 1, "SavingThrow + DeathSave must remove one-shot effect only once");
+
+    await applyEffectToActor({
+      targetActorUuid: ally.uuid,
+      effectData: {
+        name: "Comedy One-Shot",
+        flags: { [MODULE_ID]: { [EP_FLAGS.ONE_SHOT_EFFECT]: { kind: "comedy", bardUuid: bard.uuid } } },
+        system: { changes: [] },
+      },
+    });
+    const beforeConcMsgs = env.messages.length;
+    const sharedConcRolls = [{ terms: [{ faces: 20, results: [{ result: 1, active: true }] }] }];
+    env.Hooks.callAll("dnd5e.rollSavingThrow", sharedConcRolls, { subject: ally });
+    env.Hooks.callAll("dnd5e.rollConcentration", sharedConcRolls, { subject: ally });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(env.messages.length - beforeConcMsgs, 1, "SavingThrow + Concentration must trigger only 1 prompt");
+    assert.equal(deleteCalls, 2, "SavingThrow + Concentration must remove one-shot effect only once");
+
+    // 4. preConfigureInitiative (no .rolls, has .options) sets config.options.advantage / disadvantage
+    await applyEffectToActor({
+      targetActorUuid: ally.uuid,
+      effectData: {
+        name: "Excellence Init",
+        flags: { [MODULE_ID]: { [EP_FLAGS.ONE_SHOT_EFFECT]: { kind: "excellence", bardUuid: bard.uuid } } },
+        system: { changes: [] },
+      },
+    });
+    const initAdvCfg = { parts: [], data: {}, options: {} };
+    env.Hooks.call("dnd5e.preConfigureInitiative", ally, initAdvCfg);
+    assert.equal(initAdvCfg.options.advantage, true);
+    await consumeOneShotEffectsAfterRoll(ally, { hookType: "initiative" });
+
+    await applyEffectToActor({
+      targetActorUuid: ally.uuid,
+      effectData: {
+        name: "Comedy Init",
+        flags: { [MODULE_ID]: { [EP_FLAGS.ONE_SHOT_EFFECT]: { kind: "comedy", bardUuid: bard.uuid } } },
+        system: { changes: [] },
+      },
+    });
+    const initDisCfg = { parts: [], data: {}, options: {} };
+    env.Hooks.call("dnd5e.preConfigureInitiative", ally, initDisCfg);
+    assert.equal(initDisCfg.options.disadvantage, true);
+    await consumeOneShotEffectsAfterRoll(ally, { hookType: "initiative" });
+
+    // 5. Canvas token disposition override (1 Friendly on hostile prototype) makes ally eligible for Tragedy
+    const hostileProtoNpc = env.addActor({
+      _id: "regNpcDisp000001",
+      name: "Reformed Gorgon",
+      type: "npc",
+      hasPlayerOwner: false,
+      prototypeToken: { disposition: -1 },
+      system: { attributes: { hp: { value: 0, max: 30, temp: 0 } } },
+    });
+    env.addCanvasToken(hostileProtoNpc, { id: "regTokGorgon", x: 100, y: 100, disposition: 1 });
+    const dispMsgs = await triggerTragedyPromptForActor(hostileProtoNpc);
+    assert.equal(dispMsgs.length, 1, "Token disposition=1 override must make NPC eligible for Tragedy");
+
+    // 6. Ally holding active Protection dropping to 0 HP defers Tragedy; declining Protection triggers Tragedy
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "protection" });
+    await ally.update({ "system.attributes.hp.value": 10 });
+    const zeroChanges = { system: { attributes: { hp: { value: 0 } } } };
+
+    // Accept Protection -> no Tragedy prompt emitted
+    env.messages.length = 0;
+    env.Hooks.callAll("preUpdateActor", ally, zeroChanges, {});
+    await ally.update({ "system.attributes.hp.value": 0 });
+    env.DialogV2.queueResult(true);
+    env.Roll.queueResult(5);
+    env.Hooks.callAll("updateActor", ally, zeroChanges, {}, "player1");
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(
+      env.messages.filter((m) => m.flags?.[MODULE_ID]?.[EP_FLAGS.CHAT_CARD]?.kind === "tragedy").length,
+      0,
+      "Accepting Protection must not trigger Tragedy prompt"
+    );
+    assert.equal(ally.system.attributes.hp.value, 5);
+
+    // Decline Protection -> Tragedy prompt triggered via oodEpProtectionDeclined
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "protection" });
+    env.messages.length = 0;
+    env.Hooks.callAll("preUpdateActor", ally, zeroChanges, {});
+    await ally.update({ "system.attributes.hp.value": 0 });
+    env.DialogV2.queueResult(false);
+    env.Hooks.callAll("updateActor", ally, zeroChanges, {}, "player1");
+    await new Promise((r) => setTimeout(r, 15));
+    const tragedyCards = env.messages.filter(
+      (m) => m.flags?.[MODULE_ID]?.[EP_FLAGS.CHAT_CARD]?.kind === "tragedy"
+    );
+    assert.equal(tragedyCards.length, 1, "Declining Protection must trigger Tragedy via oodEpProtectionDeclined");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Epic Poetry Lv 6 regression: isWeaponOrUnarmedAttack spell+attackMode, Power reroll GM relay & total=0 delta, COMPOSE_IRONY_FROM_BI disable, PRE_HP_CACHE guard, and Foresight modified formula", async () => {
+  const env = createFoundryEnvironment({ isGM: false, userId: "player1" });
+  try {
+    registerEpicPoetrySocket();
+    registerInspirationalVerses();
+    env.addUser({ id: "gm1", isGM: true, active: true });
+
+    const bard = env.addActor(makeBard({ id: "regLv6Bard000001", level: 8, verseCount: 120 }));
+    const ally = env.addActor(makeAlly({ id: "regLv6Ally000001", name: "Bellerophon", hp: 10, maxHp: 30 }));
+
+    // 1. isWeaponOrUnarmedAttack does NOT treat msak with attackMode: "oneHanded" as weapon attack
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "power" });
+    const spellCfg = {
+      subject: { actor: ally, actionType: "msak" },
+      attackMode: "oneHanded",
+      rolls: [{ options: {} }],
+    };
+    onPowerPreRollAttack(spellCfg);
+    assert.equal(spellCfg.rolls[0].options.criticalSuccess, undefined);
+
+    // 2. primaryRoll.total === 0 computes modifierDelta accurately (-oldHigherDie, not 0)
+    //    and non-owner handlePowerAdvantageReroll relays epChatCard.used = true via updateChatCardFlag
+    const zeroRoll = {
+      total: 0,
+      terms: [{ faces: 20, results: [{ result: 2, active: false }, { result: 5, active: true }] }],
+    };
+    const powerMsg = await onPowerRollAttack([zeroRoll], { subject: ally, attackMode: "mwak" });
+    const cardFlags = powerMsg.getFlag(MODULE_ID, EP_FLAGS.CHAT_CARD);
+    assert.equal(cardFlags.oldTotal, 0);
+    assert.equal(cardFlags.modifierDelta, -5);
+
+    powerMsg.isOwner = false;
+    powerMsg.author = "gm1";
+    let flagRelayCount = 0;
+    env.game.socket.on(`module.${MODULE_ID}`, (msg) => {
+      if (msg?.kind === "ep-request" && msg.targetUserId === "gm1" && msg.action === "updateChatCardFlag") {
+        flagRelayCount += 1;
+        const targetMsg = env.messages.find((m) => m.id === msg.payload.messageId);
+        if (targetMsg) {
+          for (const [k, v] of Object.entries(msg.payload.updates)) {
+            const parts = k.split(".");
+            let curr = targetMsg;
+            for (let i = 0; i < parts.length - 1; i++) curr = curr[parts[i]] ??= {};
+            curr[parts[parts.length - 1]] = v;
+          }
+        }
+        env.game.socket.emit(`module.${MODULE_ID}`, {
+          kind: "ep-response",
+          requestId: msg.requestId,
+          targetUserId: msg.senderId,
+          result: { ok: true },
+        });
+      }
+    });
+
+    env.Roll.queueResult(15);
+    const rerollRes = await handlePowerAdvantageReroll(powerMsg);
+    assert.equal(rerollRes.ok, true);
+    assert.equal(rerollRes.total, 10, "15 + (-5) = 10");
+    assert.equal(flagRelayCount, 1);
+    assert.equal(powerMsg.getFlag(MODULE_ID, EP_FLAGS.CHAT_CARD).used, true);
+
+    // 3. COMPOSE_IRONY_FROM_BI disables button during execution
+    const biMsg = await env.ChatMessage.create({
+      flags: {
+        [MODULE_ID]: {
+          [EP_FLAGS.CHAT_CARD]: {
+            type: "bi-roll",
+            targetActorUuid: ally.uuid,
+            bardUuid: bard.uuid,
+            biRollTotal: 6,
+            verseKey: "power",
+          },
+        },
+      },
+    });
+    const chatRoot = new MockElement("div");
+    const ironyBtn = new MockElement("button", { type: "button", "data-ood-ep-action": "compose-irony-from-bi" });
+    chatRoot.appendChild(ironyBtn);
+    onInspirationalRenderChatMessageHTML(biMsg, chatRoot);
+
+    let disabledDuringCall = null;
+    env.game.modules.get(MODULE_ID).api = {
+      composeEpicVerse: async () => {
+        disabledDuringCall = ironyBtn.disabled;
+        return { ok: true };
+      },
+    };
+    await ironyBtn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
+    assert.equal(disabledDuringCall, true, "Button must be disabled during composeEpicVerse execution");
+    assert.equal(ironyBtn.disabled, true);
+
+    // 4. PRE_HP_CACHE does not retain non-Protection actors
+    const nonProtActor = env.addActor(makeAlly({ id: "regNoProt0000001", hp: 10, maxHp: 20 }));
+    onProtectionPreUpdateActor(nonProtActor, { system: { attributes: { hp: { value: 0 } } } });
+    await applyInspirationalVerse({ bardActor: bard, targetActor: nonProtActor, verseKey: "protection" });
+    await nonProtActor.update({ "system.attributes.hp.value": 0 });
+    const zeroIntercept = await handleProtectionZeroHpIntercept(
+      nonProtActor,
+      { system: { attributes: { hp: { value: 0 } } } },
+      { previousHp: 0 }
+    );
+    assert.equal(zeroIntercept.ok, false);
+    assert.equal(zeroIntercept.reason, "already-at-zero");
+
+    // 5. Foresight applies min5 to modified formula "1d8 + 1" -> "1d8min5 + 1"
+    bard.system.scale = { bard: { inspiration: { formula: "1d8 + 1" } } };
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "foresight" });
+    const foresRes = await rollAndExpendBardicInspiration(ally);
+    assert.equal(foresRes.ok, true);
+    assert.equal(foresRes.formula, "1d8min5 + 1");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Epic Poetry Lv 14 regression: decrementPoeticEndOnLongRest updates both system.uses.max and system.uses.spent mid-cooldown, and DialogV2.wait render drives stepper", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
+  try {
+    registerEpicPoetrySocket();
+    registerPoeticEnd();
+
+    const bard = env.addActor(makeBard({ id: "regLv14Bard00001", level: 14, verseCount: 120 }));
+    const ally = env.addActor(
+      makeAlly({
+        id: "regLv14Ally00001",
+        items: [
+          {
+            _id: "itmRegSmite00001",
+            name: "Divine Smite",
+            type: "feat",
+            system: {
+              uses: { max: 2, spent: 2, recovery: [{ period: "lr", type: "recoverAll" }] },
+            },
+          },
+        ],
+      })
+    );
+    await applyInspirationalVerse({ bardActor: bard, targetActor: ally, verseKey: "agility" });
+
+    // Exercise DialogV2.wait config.render stepper UI in poetic-end.mjs
+    env.DialogV2.renderOnWait = true;
+    env.DialogV2.onRender = (_cfg, dialog) => {
+      const plusBtn = dialog.element.querySelector('button[data-step="1"]');
+      assert.ok(plusBtn, "Poetic End stepper + button must render");
+      plusBtn.listeners.get("click")[0]({ preventDefault() {} });
+    };
+    env.Roll.queueResult(3);
+    const execRes = await executePoeticEnd(bard);
+    assert.equal(execRes.ok, true);
+    assert.equal(execRes.cooldownRests, 2);
+    assert.equal(ally.items.get("itmRegSmite00001").system.uses.spent, 1);
+
+    const poeticEndItem = bard.items.get("itmPoeticEnd0001");
+    assert.equal(poeticEndItem.system.uses.max, "2");
+    assert.equal(poeticEndItem.system.uses.spent, 2);
+    assert.equal(poeticEndItem.system.uses.value, 0);
+
+    // Mid-cooldown Long Rest (2 -> 1) updates BOTH system.uses.max and system.uses.spent so value stays 0
+    const lr1 = await decrementPoeticEndOnLongRest(bard, { longRest: true });
+    assert.equal(lr1.ok, true);
+    assert.equal(lr1.restsRemaining, 1);
+    assert.equal(poeticEndItem.system.uses.max, "1");
+    assert.equal(poeticEndItem.system.uses.spent, 1);
+    assert.equal(poeticEndItem.system.uses.value, 0, "uses.value must stay 0 mid-cooldown");
+
+    const lr2 = await decrementPoeticEndOnLongRest(bard, { longRest: true });
+    assert.equal(lr2.restsRemaining, 0);
+    assert.equal(lr2.becameReady, true);
+    assert.equal(poeticEndItem.system.uses.max, "");
+    assert.equal(poeticEndItem.system.uses.spent, 0);
   } finally {
     env.cleanup();
   }

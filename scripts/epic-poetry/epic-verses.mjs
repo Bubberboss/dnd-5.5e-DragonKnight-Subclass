@@ -36,11 +36,15 @@ import {
 const REGISTERED_HOOKS = new WeakSet();
 const PRE_UPDATE_HP = new WeakMap();
 const IRONY_APPLIED_CONFIGS = new WeakMap();
+const PROCESSED_D20_ROLLS = new WeakSet();
+const PROCESSED_INITIATIVE_MESSAGES = new WeakSet();
 const RECENT_BI_OUTCOMES = new Map();
 const RECENT_TRIGGERS = new Map();
+const RECENT_INITIATIVE_CONSUMED = new Map();
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const TRIGGER_TTL_MS = 60 * 1000;
+const INITIATIVE_DEDUP_MS = 2000;
 const ARMORED_POET_RANGE_FT = 5;
 const COMEDY_EXCELLENCE_RANGE_FT = 30;
 
@@ -643,6 +647,7 @@ async function promptArmoredPoetManualCheck(kind) {
       content: `<p>${escapeHtml(prompt)}?</p>`,
       rejectClose: false,
     });
+    if (result === null || result === undefined) return null;
     return Boolean(result);
   } catch {
     return null;
@@ -829,8 +834,10 @@ export async function composeEpicVerse({
 
   // 1. Resolve targets first so invalid selections never consume BI or verses.
   let targetEntries = resolveTargetEntries(targets);
-  if (targetEntries.length === 0 && kind === "tragedy" && triggerActor) {
-    targetEntries = resolveTargetEntries([triggerActor]);
+  const tragedyFallbackActor =
+    triggerActor ?? (kind === "tragedy" ? getRecentTrigger("tragedy")?.triggerActor ?? null : null);
+  if (targetEntries.length === 0 && kind === "tragedy" && tragedyFallbackActor) {
+    targetEntries = resolveTargetEntries([tragedyFallbackActor]);
   }
   if (targetEntries.length === 0) {
     globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
@@ -876,6 +883,9 @@ export async function composeEpicVerse({
   }
   if (within5Ft === null) {
     const manualChoice = await promptArmoredPoetManualCheck(kind);
+    if (manualChoice === null) {
+      return { ok: false, reason: "cancelled" };
+    }
     within5Ft = manualChoice === true;
   }
 
@@ -1022,6 +1032,23 @@ export function onEpicVersesPreUseActivity(activity, usageConfig) {
   const bardActor = resolveActivityActor(activity);
   if (!bardActor || bardActor.isOwner === false) return undefined;
 
+  const hasExplicitTargets =
+    Array.isArray(usageConfig?.targets) && usageConfig.targets.length > 0;
+  const hasTriggerActor = Boolean(usageConfig?.triggerActor);
+  const hasUserTargets = iterateCollection(globalThis.game?.user?.targets).length > 0;
+  const hasTragedyCachedTrigger =
+    kind === "tragedy" && Boolean(getRecentTrigger("tragedy")?.triggerActor);
+
+  if (
+    !hasExplicitTargets &&
+    !hasTriggerActor &&
+    !hasUserTargets &&
+    !hasTragedyCachedTrigger
+  ) {
+    globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
+    return false;
+  }
+
   let within5Ft =
     typeof usageConfig?.triggerWithin5Ft === "boolean"
       ? usageConfig.triggerWithin5Ft
@@ -1036,18 +1063,22 @@ export function onEpicVersesPreUseActivity(activity, usageConfig) {
     }
   }
 
-  if (within5Ft === true) return undefined;
+  if (within5Ft !== true) {
+    const biItem = getBardInspirationItem(bardActor);
+    const { remaining } = getItemUsesInfo(biItem);
+    if (remaining <= 0) {
+      const canPromptLater = typeof getDialogV2()?.confirm === "function";
+      if (within5Ft === false || !canPromptLater) {
+        globalThis.ui?.notifications?.warn?.(
+          epLocalize("OOD_EP.Notifications.NoBIUses", { bard: bardActor.name ?? "" }),
+        );
+        return false;
+      }
+    }
+  }
 
-  const biItem = getBardInspirationItem(bardActor);
-  const { remaining } = getItemUsesInfo(biItem);
-  if (remaining > 0) return undefined;
-
-  const canPromptLater = typeof getDialogV2()?.confirm === "function";
-  if (within5Ft === false || !canPromptLater) {
-    globalThis.ui?.notifications?.warn?.(
-      epLocalize("OOD_EP.Notifications.NoBIUses", { bard: bardActor.name ?? "" }),
-    );
-    return false;
+  if (kind === "tragedy" && usageConfig && typeof usageConfig === "object") {
+    usageConfig.subsequentActions = false;
   }
 
   return undefined;
@@ -1066,6 +1097,10 @@ export async function onEpicVersesPostUseActivity(activity, usageConfig, results
 
   const bardActor = resolveActivityActor(activity);
   if (!bardActor || bardActor.isOwner === false) return null;
+
+  if (kind === "tragedy" && usageConfig && typeof usageConfig === "object") {
+    usageConfig.subsequentActions = false;
+  }
 
   const healRoll = Array.isArray(results?.rolls)
     ? results.rolls.find((r) => Number.isFinite(Number(r?.total)))
@@ -1172,11 +1207,22 @@ export function applyOneShotD20Modifiers(config, dialogOrContext = {}, message =
     IRONY_APPLIED_CONFIGS.set(config, appliedIrony);
   }
 
+  const isInitiativeConfig =
+    hookType === "initiative" || (!Array.isArray(config.rolls) && Boolean(config.options));
+
   for (const { effect, flag } of oneShots) {
     if (flag.kind === "comedy") {
       config.disadvantage = true;
+      if (isInitiativeConfig) {
+        config.options ??= {};
+        config.options.disadvantage = true;
+      }
     } else if (flag.kind === "excellence") {
       config.advantage = true;
+      if (isInitiativeConfig) {
+        config.options ??= {};
+        config.options.advantage = true;
+      }
     } else if (flag.kind === "irony" && attackOrSave) {
       const penalty = Math.floor(Number(flag.penalty));
       if (!Number.isFinite(penalty) || penalty <= 0) continue;
@@ -1231,6 +1277,23 @@ export async function consumeOneShotEffectsAfterRoll(actor, context = {}) {
 /*  Roll, Chat, & HP Lifecycle Hook Callbacks                                 */
 /* -------------------------------------------------------------------------- */
 
+function shouldConsumeInitiativeForActor(actor) {
+  if (!actor) return false;
+  const key = actor.uuid ?? actor.id;
+  if (!key) return true;
+  const now = Date.now();
+  for (const [k, ts] of RECENT_INITIATIVE_CONSUMED.entries()) {
+    if (now - ts >= INITIATIVE_DEDUP_MS) {
+      RECENT_INITIATIVE_CONSUMED.delete(k);
+    }
+  }
+  if (RECENT_INITIATIVE_CONSUMED.has(key)) {
+    return false;
+  }
+  RECENT_INITIATIVE_CONSUMED.set(key, now);
+  return true;
+}
+
 function detectBiDieInRoll(rolls, actor, data) {
   const explicitTotal = Number(data?.biRollTotal);
   if (Number.isFinite(explicitTotal) && explicitTotal > 0) {
@@ -1262,6 +1325,12 @@ function detectBiDieInRoll(rolls, actor, data) {
 }
 
 async function onPostD20Roll(hookType, rolls, data) {
+  const primaryRoll = Array.isArray(rolls) ? rolls[0] : rolls;
+  if (primaryRoll && typeof primaryRoll === "object") {
+    if (PROCESSED_D20_ROLLS.has(primaryRoll)) return;
+    PROCESSED_D20_ROLLS.add(primaryRoll);
+  }
+
   const actor = data?.subject?.actor ?? data?.subject ?? data?.actor ?? null;
 
   if (actor) {
@@ -1291,7 +1360,7 @@ async function onPostD20Roll(hookType, rolls, data) {
 }
 
 async function onRollInitiativeEpicVerses(actor) {
-  if (actor) {
+  if (actor && shouldConsumeInitiativeForActor(actor)) {
     await consumeOneShotEffectsAfterRoll(actor, { hookType: "initiative" });
   }
 }
@@ -1307,10 +1376,15 @@ async function onCreateChatMessageEpicVerses(message, _options, userId) {
   );
   if (!isInitiative) return;
 
+  if (message && typeof message === "object") {
+    if (PROCESSED_INITIATIVE_MESSAGES.has(message)) return;
+    PROCESSED_INITIATIVE_MESSAGES.add(message);
+  }
+
   const rolls = message?.rolls ?? [];
   const triggerActor = resolveSpeakerActor(message?.speaker);
 
-  if (triggerActor) {
+  if (triggerActor && shouldConsumeInitiativeForActor(triggerActor)) {
     await consumeOneShotEffectsAfterRoll(triggerActor, { hookType: "initiative" });
   }
 
@@ -1326,17 +1400,53 @@ async function onCreateChatMessageEpicVerses(message, _options, userId) {
 }
 
 function getActorDisposition(actor) {
-  const protoDisp = actor?.prototypeToken?.disposition;
-  if (Number.isFinite(Number(protoDisp))) return Number(protoDisp);
   const token = resolveSceneToken(actor);
   const tokenDisp = token?.document?.disposition ?? token?.disposition;
-  return Number.isFinite(Number(tokenDisp)) ? Number(tokenDisp) : null;
+  if (tokenDisp !== undefined && tokenDisp !== null && Number.isFinite(Number(tokenDisp))) {
+    return Number(tokenDisp);
+  }
+  const protoDisp = actor?.prototypeToken?.disposition;
+  if (protoDisp !== undefined && protoDisp !== null && Number.isFinite(Number(protoDisp))) {
+    return Number(protoDisp);
+  }
+  return null;
 }
 
 function isFriendlyOrAllyActor(actor) {
   if (!actor) return false;
   if (actor.type === "character" || actor.hasPlayerOwner === true) return true;
   return getActorDisposition(actor) === 1;
+}
+
+function hasActiveProtectionInspiration(actor) {
+  if (!actor) return false;
+  for (const effect of iterateCollection(actor.effects)) {
+    if (effect?.disabled) continue;
+    const insp = readModuleFlag(effect, EP_FLAGS.INSPIRATION);
+    if (insp && insp.verseKey === "protection") return true;
+  }
+  return false;
+}
+
+/**
+ * Dispatch a *Tragedy* reaction prompt when an allied creature is at 0 HP
+ * (used directly or after *Protection* is declined).
+ * @param {any} actor
+ * @returns {Promise<Array<any>>}
+ */
+export async function triggerTragedyPromptForActor(actor) {
+  if (!actor) return [];
+  if (!getEpSetting(EP_SETTINGS.ENABLE_REACTION_PROMPTS, true)) return [];
+  if (!isFriendlyOrAllyActor(actor)) return [];
+  const hp = Number(actor.system?.attributes?.hp?.value);
+  if (Number.isFinite(hp) && hp > 0) return [];
+
+  return dispatchReactionPrompt({
+    kind: "tragedy",
+    role: EP_ACTIVITY_ROLES.TRAGEDY,
+    triggerActor: actor,
+    triggerActorUuid: actor.uuid ?? null,
+  });
 }
 
 function onPreUpdateActorEpicVerses(actor, changes, options) {
@@ -1372,6 +1482,7 @@ async function onUpdateActorEpicVerses(actor, changes, options, userId) {
 
   if (!Number.isFinite(prevHp) || prevHp <= 0) return;
   if (!isFriendlyOrAllyActor(actor)) return;
+  if (hasActiveProtectionInspiration(actor)) return;
 
   await dispatchReactionPrompt({
     kind: "tragedy",
@@ -1537,6 +1648,7 @@ export function registerEpicVerses() {
   hooks.on("dnd5e.rollInitiative", onRollInitiativeEpicVerses);
 
   hooks.on("oodEpBiRolled", (outcome) => registerBiRollOutcome(outcome));
+  hooks.on("oodEpProtectionDeclined", (actor) => triggerTragedyPromptForActor(actor));
   hooks.on("createChatMessage", onCreateChatMessageEpicVerses);
   hooks.on("preUpdateActor", onPreUpdateActorEpicVerses);
   hooks.on("updateActor", onUpdateActorEpicVerses);

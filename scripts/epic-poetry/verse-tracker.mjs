@@ -19,9 +19,12 @@ import {
   isEpicPoetryBard,
 } from "./constants.mjs";
 
+import { createChronicleJournal } from "./socket.mjs";
+
 const registeredHooks = new WeakSet();
 const renderSequenceByRoot = new WeakMap();
 const warmedTemplateLoaders = new WeakSet();
+const CHRONICLE_IN_FLIGHT = new Map();
 
 const VERSE_TYPE_KEYS = Object.freeze({
   comedy: "OOD_EP.Verses.Comedy",
@@ -440,7 +443,7 @@ export async function onRenderEpicPoetryCharacterSheet(app, html) {
  * Poetry Chronicle JournalEntry Workflow
  * -------------------------------------------------------------------------- */
 
-async function resolveChronicleJournal(uuid) {
+async function resolveJournalByUuid(uuid) {
   if (!uuid) return null;
 
   const journals = globalThis.game?.journal;
@@ -464,6 +467,41 @@ async function resolveChronicleJournal(uuid) {
   return null;
 }
 
+async function cacheChronicleUuidOnActor(actor, journalUuid) {
+  if (!actor || !journalUuid || actor.isOwner === false) return;
+  try {
+    if (typeof actor.setFlag === "function") {
+      await actor.setFlag(MODULE_ID, EP_FLAGS.CHRONICLE_JOURNAL_UUID, journalUuid);
+    } else if (typeof actor.update === "function") {
+      await actor.update({
+        [`flags.${MODULE_ID}.${EP_FLAGS.CHRONICLE_JOURNAL_UUID}`]: journalUuid,
+      });
+    }
+  } catch {
+    // Non-fatal if flag caching fails.
+  }
+}
+
+async function resolveChronicleJournal(actor) {
+  if (!actor) return null;
+
+  const storedUuid = readFlag(actor, EP_FLAGS.CHRONICLE_JOURNAL_UUID);
+  const byStored = await resolveJournalByUuid(storedUuid);
+  if (byStored) return byStored;
+
+  const actorUuid = actor.uuid;
+  if (!actorUuid) return null;
+
+  for (const entry of iterateCollection(globalThis.game?.journal)) {
+    if (readFlag(entry, "chronicleActorUuid") === actorUuid) {
+      if (entry?.uuid) await cacheChronicleUuidOnActor(actor, entry.uuid);
+      return entry;
+    }
+  }
+
+  return null;
+}
+
 /**
  * Find or create the Actor's 2-page Poetry Chronicle JournalEntry (Heroic Epithets & The Epic Poem).
  * @param {any} actor
@@ -473,37 +511,47 @@ async function resolveChronicleJournal(uuid) {
 export async function openOrCreateEpicChronicle(actor, { renderSheet = true } = {}) {
   if (!actor) return null;
 
-  const storedUuid = readFlag(actor, EP_FLAGS.CHRONICLE_JOURNAL_UUID);
-  let journal = await resolveChronicleJournal(storedUuid);
-
-  if (!journal) {
-    const JournalEntryCls = globalThis.JournalEntry;
-    if (!JournalEntryCls || typeof JournalEntryCls.create !== "function") {
-      return null;
+  const lockKey = actor.uuid ?? actor.id;
+  if (lockKey && CHRONICLE_IN_FLIGHT.has(lockKey)) {
+    const existing = await CHRONICLE_IN_FLIGHT.get(lockKey);
+    if (renderSheet && typeof existing?.sheet?.render === "function") {
+      existing.sheet.render({ force: true });
     }
+    return existing;
+  }
 
-    const ownerLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
-    const userId = globalThis.game?.user?.id;
-    const ownership = {
-      default: 0,
-      ...(actor.ownership && typeof actor.ownership === "object" ? actor.ownership : {}),
-      ...(userId ? { [userId]: ownerLevel } : {}),
-    };
+  const work = (async () => {
+    let journal = await resolveChronicleJournal(actor);
 
-    const title = epLocalize("OOD_EP.Chronicle.Title", { name: actor.name ?? "" });
-    const epithetsName = epLocalize("OOD_EP.Chronicle.PageEpithets");
-    const poemName = epLocalize("OOD_EP.Chronicle.PagePoem");
-    const actorSafe = escapeHtml(actor.name ?? "");
+    if (!journal) {
+      if (actor.isOwner === false) return null;
 
-    journal = await JournalEntryCls.create({
-      name: title,
-      ownership,
-      flags: {
-        [MODULE_ID]: {
-          chronicleActorUuid: actor.uuid ?? null,
-        },
-      },
-      pages: [
+      const JournalEntryCls = globalThis.JournalEntry;
+      if (!JournalEntryCls || typeof JournalEntryCls.create !== "function") {
+        return null;
+      }
+
+      const ownerLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+      const userId = globalThis.game?.user?.id;
+      const ownership = {
+        default: 0,
+        ...(actor.ownership && typeof actor.ownership === "object" ? actor.ownership : {}),
+        ...(userId ? { [userId]: ownerLevel } : {}),
+      };
+      const ownerUserIds = Array.from(
+        new Set([
+          ...(userId ? [userId] : []),
+          ...Object.entries(ownership)
+            .filter(([uid, lvl]) => uid !== "default" && Number(lvl) >= ownerLevel)
+            .map(([uid]) => uid),
+        ]),
+      );
+
+      const title = epLocalize("OOD_EP.Chronicle.Title", { name: actor.name ?? "" });
+      const epithetsName = epLocalize("OOD_EP.Chronicle.PageEpithets");
+      const poemName = epLocalize("OOD_EP.Chronicle.PagePoem");
+      const actorSafe = escapeHtml(actor.name ?? "");
+      const pages = [
         {
           name: epithetsName,
           type: "text",
@@ -522,29 +570,83 @@ export async function openOrCreateEpicChronicle(actor, { renderSheet = true } = 
             content: `<h2>${escapeHtml(poemName)}</h2><p><em>Composed by ${actorSafe}</em></p>`,
           },
         },
-      ],
-    });
+      ];
 
-    if (journal?.uuid && actor.isOwner !== false) {
-      if (typeof actor.setFlag === "function") {
-        await actor.setFlag(MODULE_ID, EP_FLAGS.CHRONICLE_JOURNAL_UUID, journal.uuid);
-      } else if (typeof actor.update === "function") {
-        await actor.update({
-          [`flags.${MODULE_ID}.${EP_FLAGS.CHRONICLE_JOURNAL_UUID}`]: journal.uuid,
-        });
+      try {
+        const canUserCreate =
+          typeof JournalEntryCls?.canUserCreate === "function"
+            ? JournalEntryCls.canUserCreate(globalThis.game?.user)
+            : true;
+
+        if (!canUserCreate && !globalThis.game?.user?.isGM) {
+          const relayRes = await createChronicleJournal({
+            actorUuid: actor.uuid ?? null,
+            title,
+            pages,
+            ownerUserIds,
+          });
+          if (!relayRes?.ok) {
+            if (relayRes?.reason !== "no-gm") {
+              globalThis.ui?.notifications?.warn?.(
+                relayRes?.reason ?? "Could not create Poetry Chronicle journal.",
+              );
+            }
+            return null;
+          }
+          journal =
+            (await resolveJournalByUuid(relayRes.journalUuid)) ??
+            (await resolveChronicleJournal(actor));
+          if (!journal && relayRes.journalUuid) {
+            await cacheChronicleUuidOnActor(actor, relayRes.journalUuid);
+            return null;
+          }
+        } else {
+          journal = await JournalEntryCls.create({
+            name: title,
+            ownership,
+            flags: {
+              [MODULE_ID]: {
+                chronicleActorUuid: actor.uuid ?? null,
+              },
+            },
+            pages,
+          });
+        }
+      } catch (err) {
+        globalThis.ui?.notifications?.warn?.(
+          err?.message ?? "Could not create Poetry Chronicle journal.",
+        );
+        return null;
+      }
+
+      if (journal?.uuid) {
+        await cacheChronicleUuidOnActor(actor, journal.uuid);
+      }
+
+      if (journal) {
+        globalThis.ui?.notifications?.info?.(
+          epLocalize("OOD_EP.Notifications.ChronicleCreated", { name: actor.name ?? "" }),
+        );
       }
     }
 
-    globalThis.ui?.notifications?.info?.(
-      epLocalize("OOD_EP.Notifications.ChronicleCreated", { name: actor.name ?? "" }),
-    );
-  }
+    return journal;
+  })();
 
-  if (renderSheet && typeof journal?.sheet?.render === "function") {
-    journal.sheet.render({ force: true });
+  if (lockKey) {
+    CHRONICLE_IN_FLIGHT.set(lockKey, work);
   }
-
-  return journal;
+  try {
+    const journal = await work;
+    if (renderSheet && typeof journal?.sheet?.render === "function") {
+      journal.sheet.render({ force: true });
+    }
+    return journal;
+  } finally {
+    if (lockKey) {
+      CHRONICLE_IN_FLIGHT.delete(lockKey);
+    }
+  }
 }
 
 function formatVerseTypeLabel(verseType) {
@@ -563,51 +665,61 @@ export async function appendChronicleVerseEntry(
   actor,
   { verseNumber, verseType = "", note = "" } = {},
 ) {
-  const journal = await openOrCreateEpicChronicle(actor, { renderSheet: false });
-  if (!journal) return { ok: false, reason: "no-journal" };
+  try {
+    const journal = await openOrCreateEpicChronicle(actor, { renderSheet: false });
+    if (!journal) {
+      return { ok: false, reason: "no-journal" };
+    }
 
-  const poemPageTitle = epLocalize("OOD_EP.Chronicle.PagePoem");
-  const pages = iterateCollection(journal.pages);
-  let poemPage =
-    pages.find((p) => p?.name === poemPageTitle) ??
-    pages.find((p) => String(p?.name ?? "").toLowerCase().includes("epic poem")) ??
-    pages[pages.length - 1] ??
-    null;
+    const poemPageTitle = epLocalize("OOD_EP.Chronicle.PagePoem");
+    const pages = iterateCollection(journal.pages);
+    let poemPage =
+      pages.find((p) => p?.name === poemPageTitle) ??
+      pages.find((p) => String(p?.name ?? "").toLowerCase().includes("epic poem")) ??
+      pages[pages.length - 1] ??
+      null;
 
-  if (!poemPage && typeof journal.createEmbeddedDocuments === "function") {
-    const created = await journal.createEmbeddedDocuments("JournalEntryPage", [
-      {
-        name: poemPageTitle,
-        type: "text",
-        text: { format: 1, content: `<h2>${escapeHtml(poemPageTitle)}</h2>` },
-      },
-    ]);
-    poemPage = Array.isArray(created) ? created[0] : created;
+    if (!poemPage && typeof journal.createEmbeddedDocuments === "function") {
+      const created = await journal.createEmbeddedDocuments("JournalEntryPage", [
+        {
+          name: poemPageTitle,
+          type: "text",
+          text: { format: 1, content: `<h2>${escapeHtml(poemPageTitle)}</h2>` },
+        },
+      ]);
+      poemPage = Array.isArray(created) ? created[0] : created;
+    }
+
+    if (!poemPage || typeof poemPage.update !== "function") {
+      globalThis.ui?.notifications?.warn?.("Poetry Chronicle page could not be updated.");
+      return { ok: false, journal, reason: "no-page" };
+    }
+
+    const countNum = Number.isFinite(Number(verseNumber))
+      ? Math.max(0, Math.floor(Number(verseNumber)))
+      : getVerseCount(actor);
+    const typeLabel = formatVerseTypeLabel(verseType);
+    const headerText = typeLabel
+      ? `Verse #${countNum} — ${typeLabel}`
+      : `Verse #${countNum}`;
+
+    const trimmedNote = String(note ?? "").trim();
+    const noteHtml = trimmedNote
+      ? `: <em>${escapeHtml(trimmedNote).replaceAll("\n", "<br>")}</em>`
+      : "";
+    const entryHtml = `<p><strong>${escapeHtml(headerText)}</strong>${noteHtml}</p>`;
+
+    const existing = String(poemPage.text?.content ?? "");
+    const nextContent = existing ? `${existing}\n${entryHtml}` : entryHtml;
+    await poemPage.update({ "text.content": nextContent });
+
+    return { ok: true, journal, page: poemPage };
+  } catch (err) {
+    globalThis.ui?.notifications?.warn?.(
+      err?.message ?? "Failed to record entry in Poetry Chronicle.",
+    );
+    return { ok: false, reason: err?.message ?? "append-failed" };
   }
-
-  if (!poemPage || typeof poemPage.update !== "function") {
-    return { ok: false, journal, reason: "no-page" };
-  }
-
-  const countNum = Number.isFinite(Number(verseNumber))
-    ? Math.max(0, Math.floor(Number(verseNumber)))
-    : getVerseCount(actor);
-  const typeLabel = formatVerseTypeLabel(verseType);
-  const headerText = typeLabel
-    ? `Verse #${countNum} — ${typeLabel}`
-    : `Verse #${countNum}`;
-
-  const trimmedNote = String(note ?? "").trim();
-  const noteHtml = trimmedNote
-    ? `: <em>${escapeHtml(trimmedNote).replaceAll("\n", "<br>")}</em>`
-    : "";
-  const entryHtml = `<p><strong>${escapeHtml(headerText)}</strong>${noteHtml}</p>`;
-
-  const existing = String(poemPage.text?.content ?? "");
-  const nextContent = existing ? `${existing}\n${entryHtml}` : entryHtml;
-  await poemPage.update({ "text.content": nextContent });
-
-  return { ok: true, journal, page: poemPage };
 }
 
 /**
@@ -676,8 +788,19 @@ export async function promptChronicleEntryIfEnabled(
   }
 
   const note = String(result.note ?? "");
-  await appendChronicleVerseEntry(actor, { verseNumber: countNum, verseType, note });
-  return { prompted: true, saved: true, note };
+  try {
+    const appendRes = await appendChronicleVerseEntry(actor, {
+      verseNumber: countNum,
+      verseType,
+      note,
+    });
+    return { prompted: true, saved: Boolean(appendRes?.ok), note };
+  } catch (err) {
+    globalThis.ui?.notifications?.warn?.(
+      err?.message ?? "Failed to record entry in Poetry Chronicle.",
+    );
+    return { prompted: true, saved: false, note };
+  }
 }
 
 /* --------------------------------------------------------------------------

@@ -31,6 +31,7 @@ import {
   prepareEpicVersesWidgetContext,
   setVerseCount,
 } from "../scripts/epic-poetry/verse-tracker.mjs";
+import { registerEpicPoetrySocket } from "../scripts/epic-poetry/socket.mjs";
 
 function makeEpicPoetryBard({
   id = "bard000000000001",
@@ -397,6 +398,86 @@ test("Epic Poetry Tracker: openOrCreateEpicChronicle and appendChronicleVerseEnt
     assert.ok(poemPage.text.content.includes("Verse #1"));
     assert.ok(poemPage.text.content.includes("Excellence"));
     assert.ok(poemPage.text.content.includes("Pierced the manticore&#39;s wing!"));
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("Epic Poetry Tracker regression: GM-relayed Chronicle creation, concurrent in-flight lock, chronicleActorUuid fallback, and Observer guard", async () => {
+  const env = createFoundryEnvironment({ isGM: false, userId: "player1" });
+  try {
+    registerEpicPoetrySocket();
+    env.addUser({ id: "gm1", isGM: true, active: true });
+
+    // 1. Non-GM with JournalEntry.canUserCreate = () => false creates Chronicle via GM-relayed socket
+    env.JournalEntry.canUserCreate = () => false;
+    const origCreate = env.JournalEntry.create;
+    let gmRelayedCreates = 0;
+    env.game.socket.on(`module.${MODULE_ID}`, async (msg) => {
+      if (msg?.kind === "ep-request" && msg.targetUserId === "gm1" && msg.action === "createChronicleJournal") {
+        gmRelayedCreates += 1;
+        const created = await origCreate({
+          name: msg.payload.title,
+          flags: { [MODULE_ID]: { chronicleActorUuid: msg.payload.actorUuid } },
+          pages: msg.payload.pages,
+        });
+        env.game.socket.emit(`module.${MODULE_ID}`, {
+          kind: "ep-response",
+          requestId: msg.requestId,
+          targetUserId: msg.senderId,
+          result: { ok: true, journalUuid: created.uuid, journalId: created.id },
+        });
+      }
+    });
+
+    const bard = env.addActor(makeEpicPoetryBard({ id: "chronRelayBard01", name: "Thalia" }));
+    const relayedJournal = await openOrCreateEpicChronicle(bard, { renderSheet: true });
+    assert.ok(relayedJournal, "Non-GM must receive Chronicle journal via GM relay");
+    assert.equal(gmRelayedCreates, 1);
+    assert.equal(relayedJournal.pages.size, 2);
+    assert.equal(relayedJournal.renderCount, 1);
+    assert.equal(bard.getFlag(MODULE_ID, EP_FLAGS.CHRONICLE_JOURNAL_UUID), relayedJournal.uuid);
+    assert.equal(env.notifications.warn.length, 0);
+
+    // 2. Concurrent double-click on openOrCreateEpicChronicle creates only 1 journal (in-flight lock)
+    env.JournalEntry.canUserCreate = () => true;
+    let createCalls = 0;
+    let releaseCreate;
+    const createGate = new Promise((resolve) => {
+      releaseCreate = resolve;
+    });
+    env.JournalEntry.create = async (data) => {
+      createCalls += 1;
+      await createGate;
+      return origCreate(data);
+    };
+
+    const bard2 = env.addActor(makeEpicPoetryBard({ id: "chronLockBard001", name: "Erato" }));
+    const firstOpen = openOrCreateEpicChronicle(bard2, { renderSheet: true });
+    const secondOpen = openOrCreateEpicChronicle(bard2, { renderSheet: true });
+    await new Promise((r) => setTimeout(r, 5));
+    releaseCreate();
+    const [j1, j2] = await Promise.all([firstOpen, secondOpen]);
+    assert.equal(createCalls, 1, "In-flight lock must coalesce concurrent Chronicle creation");
+    assert.equal(j1?.id, j2?.id);
+    assert.equal(env.journal.size, 2);
+    env.JournalEntry.create = origCreate;
+
+    // 3. Clearing actor flag falls back to chronicleActorUuid scan and re-caches UUID
+    await bard2.unsetFlag(MODULE_ID, EP_FLAGS.CHRONICLE_JOURNAL_UUID);
+    assert.equal(bard2.getFlag(MODULE_ID, EP_FLAGS.CHRONICLE_JOURNAL_UUID), undefined);
+    const recovered = await openOrCreateEpicChronicle(bard2, { renderSheet: false });
+    assert.equal(recovered?.id, j1.id, "Must recover existing Chronicle via chronicleActorUuid");
+    assert.equal(env.journal.size, 2, "Must not create duplicate journal on cleared flag");
+    assert.equal(bard2.getFlag(MODULE_ID, EP_FLAGS.CHRONICLE_JOURNAL_UUID), j1.uuid);
+
+    // 4. Observer (actor.isOwner === false) must NOT create an orphan Chronicle journal
+    const observerBard = env.addActor(
+      makeEpicPoetryBard({ id: "chronObsBard0001", name: "Clio", isOwner: false })
+    );
+    const obsResult = await openOrCreateEpicChronicle(observerBard, { renderSheet: true });
+    assert.equal(obsResult, null);
+    assert.equal(env.journal.size, 2, "Observer must not create orphan journal");
   } finally {
     env.cleanup();
   }

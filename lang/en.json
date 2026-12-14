@@ -109,7 +109,6 @@
     }
   },
   "OOD_EP": {
-    "ModuleTitle": "Odyssey of the Dragonlords: College of Epic Poetry",
     "Settings": {
       "AllowManualVerseAdjustment": "Allow Manual Epic Verse Adjustment",
       "AllowManualVerseAdjustmentHint": "Allow players who own an Epic Poetry Bard to manually increment, decrement, or set their Epic Verse count on the character sheet.",
@@ -217,7 +216,6 @@
       "NotePlaceholder": "Of wrath and bronze, the hero stood unyielding...",
       "Save": "Record Verse",
       "Skip": "Skip",
-      "PageGuide": "Epic Poetry Reference",
       "PageEpithets": "Heroic Epithets",
       "PagePoem": "The Epic Poem"
     },
@@ -232,15 +230,11 @@
       "IronyTriggerBtn": "Ally Failed -> Compose Irony (-{penalty})",
       "ArmoredPoetManualCheck": "Within 5 ft. of triggering creature (Armored Poet — free BI)",
       "TragedyHealed": "{bard} composed a Verse of Tragedy: {target} regains {amount} HP.",
-      "ApplyTragedyBtn": "Apply Tragedy Healing ({amount} HP)",
       "InspiredCardTitle": "Inspirational Verse — {verse}",
       "RollAndExpendBI": "Roll & Expend Inspiration ({die})",
       "PowerRerollBtn": "Power: Reroll Lower d20",
       "PowerRerolled": "{target} invoked Power to reroll the lower Advantage d20 ({oldRoll} → {newRoll}; new total {total}).",
-      "NoBIUses": "{bard} has no remaining uses of Bardic Inspiration.",
-      "InvalidTargets": "Select valid targets before activating this feature.",
-      "VerseIncremented": "{bard} composed Epic Verse #{count}.",
-      "NoGmWarning": "An active GM is required to apply this effect to a target you do not own."
+      "InvalidTargets": "Select valid targets before activating this feature."
     },
     "Notifications": {
       "NoBIUses": "{bard} has no remaining uses of Bardic Inspiration.",

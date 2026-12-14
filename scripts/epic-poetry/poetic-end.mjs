@@ -696,6 +696,7 @@ export async function decrementPoeticEndOnLongRest(actor, result) {
     } else {
       await poeticEndItem.update({
         [`flags.${MODULE_ID}.${EP_FLAGS.POETIC_END_RESTS}`]: nextRests,
+        "system.uses.max": String(nextRests),
         "system.uses.spent": nextRests,
       });
     }

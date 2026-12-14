@@ -171,7 +171,7 @@ async function localRemoveEffectsFromActor({
   const idsToRemove = new Set();
   for (const id of Array.isArray(effectIds) ? effectIds : []) {
     if (!id) continue;
-    if (existingById.size === 0 || existingById.has(id)) {
+    if (existingById.has(id)) {
       idsToRemove.add(id);
     }
   }
@@ -213,11 +213,10 @@ async function localGrantTempHpOrHeal({
 
   const hpObj = actor.system?.attributes?.hp ?? {};
   const currHp = Math.max(0, Number(hpObj.value ?? 0) || 0);
-  const rawMax =
-    hpObj.effectiveMax ??
-    (hpObj.max != null
-      ? (Number(hpObj.max) || 0) + (Number(hpObj.tempmax ?? 0) || 0)
-      : null);
+  const hasBaseMax = hpObj.max != null && Number.isFinite(Number(hpObj.max));
+  const rawMax = hasBaseMax
+    ? (hpObj.effectiveMax ?? Number(hpObj.max) + (Number(hpObj.tempmax ?? 0) || 0))
+    : null;
   const hasMax = rawMax !== null && rawMax !== undefined && Number.isFinite(Number(rawMax));
   const maxHp = hasMax ? Math.max(0, Number(rawMax)) : Infinity;
   const currTemp = Math.max(0, Number(hpObj.temp ?? 0) || 0);
@@ -226,7 +225,12 @@ async function localGrantTempHpOrHeal({
   let nextTemp = currTemp;
   const updates = {};
 
-  if (setExactHp !== null && setExactHp !== undefined && Number.isFinite(Number(setExactHp))) {
+  if (
+    setExactHp !== null &&
+    setExactHp !== undefined &&
+    String(setExactHp).trim() !== "" &&
+    Number.isFinite(Number(setExactHp))
+  ) {
     nextHp = clamp(Math.floor(Number(setExactHp)), 0, maxHp);
     updates["system.attributes.hp.value"] = nextHp;
   } else if (Number.isFinite(Number(healAmount)) && Number(healAmount) > 0) {
@@ -339,12 +343,119 @@ async function localRunDialogHandler({ targetActorUuid, dialogType, payload = {}
   }
 }
 
+async function localCreateChronicleJournal({
+  actorUuid = null,
+  title,
+  pages = [],
+  ownerUserIds = [],
+} = {}) {
+  if (actorUuid) {
+    for (const entry of iterateCollection(globalThis.game?.journal)) {
+      const existingActorUuid =
+        typeof entry?.getFlag === "function"
+          ? entry.getFlag(MODULE_ID, "chronicleActorUuid")
+          : entry?.flags?.[MODULE_ID]?.chronicleActorUuid;
+      if (existingActorUuid === actorUuid) {
+        const journalId = entry.id ?? entry._id ?? null;
+        const journalUuid = entry.uuid ?? (journalId ? `JournalEntry.${journalId}` : null);
+        return { ok: true, journalUuid, journalId };
+      }
+    }
+  }
+
+  const JournalEntryCls = globalThis.JournalEntry;
+  if (!JournalEntryCls || typeof JournalEntryCls.create !== "function") {
+    return { ok: false, reason: "no-journal-class" };
+  }
+
+  const ownerLevel =
+    globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? OWNER_PERMISSION_LEVEL;
+  const ownership = { default: 0 };
+  const disallowedKeys = new Set(["default", "__proto__", "constructor", "prototype"]);
+  for (const uid of Array.isArray(ownerUserIds) ? ownerUserIds : []) {
+    if (typeof uid !== "string" || !uid || disallowedKeys.has(uid)) continue;
+    ownership[uid] = ownerLevel;
+  }
+
+  try {
+    const journal = await JournalEntryCls.create({
+      name: title,
+      ownership,
+      flags: {
+        [MODULE_ID]: {
+          chronicleActorUuid: actorUuid ?? null,
+        },
+      },
+      pages: Array.isArray(pages) ? pages : [],
+    });
+    if (!journal) return { ok: false, reason: "create-failed" };
+    const journalId = journal.id ?? journal._id ?? null;
+    const journalUuid = journal.uuid ?? (journalId ? `JournalEntry.${journalId}` : null);
+    return { ok: true, journalUuid, journalId };
+  } catch (err) {
+    return { ok: false, reason: err?.message ?? "create-failed" };
+  }
+}
+
+function resolveChatMessage(messageId) {
+  if (!messageId) return null;
+  const messages = globalThis.game?.messages;
+  const direct = messages?.get?.(messageId) ?? null;
+  if (direct) return direct;
+  for (const m of iterateCollection(messages)) {
+    if (m?.id === messageId || m?._id === messageId || m?.uuid === messageId) return m;
+  }
+  const syncFn = globalThis.foundry?.utils?.fromUuidSync ?? globalThis.fromUuidSync;
+  if (typeof syncFn === "function") {
+    try {
+      const uuid = String(messageId).startsWith("ChatMessage.")
+        ? String(messageId)
+        : `ChatMessage.${messageId}`;
+      return syncFn(uuid) ?? null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function localUpdateChatCardFlag({ messageId, updates } = {}) {
+  const msg = resolveChatMessage(messageId);
+  if (!msg) return { ok: false, reason: "no-message" };
+  if (!updates || typeof updates !== "object") {
+    return { ok: false, reason: "invalid-updates" };
+  }
+
+  const allowedPrefix = `flags.${MODULE_ID}.`;
+  const safeUpdates = {};
+  for (const [key, value] of Object.entries(updates)) {
+    if (key.startsWith(allowedPrefix) && key.length > allowedPrefix.length) {
+      safeUpdates[key] = value;
+    }
+  }
+  if (Object.keys(safeUpdates).length === 0) {
+    return { ok: false, reason: "no-allowed-keys" };
+  }
+
+  if (typeof msg.update !== "function") {
+    return { ok: false, reason: "no-update-method" };
+  }
+  try {
+    await msg.update(safeUpdates);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: err?.message ?? "update-failed" };
+  }
+}
+
 const LOCAL_ACTIONS = Object.freeze({
   applyEffectToActor: localApplyEffectToActor,
   removeEffectsFromActor: localRemoveEffectsFromActor,
   grantTempHpOrHeal: localGrantTempHpOrHeal,
   restoreActorItemCharges: localRestoreActorItemCharges,
   promptOwnerChoice: localRunDialogHandler,
+  createChronicleJournal: localCreateChronicleJournal,
+  updateChatCardFlag: localUpdateChatCardFlag,
 });
 
 /* --------------------------------------------------------------------------
@@ -472,9 +583,25 @@ async function relayToGM(action, payload, targetActor) {
     return { ok: false, reason: "no-gm" };
   }
 
+  if (activeGM.id && activeGM.id === globalThis.game?.user?.id) {
+    const handler = LOCAL_ACTIONS[action];
+    if (typeof handler !== "function") {
+      return { ok: false, reason: "unknown-action", result: null };
+    }
+    try {
+      return await handler(payload);
+    } catch (err) {
+      return { ok: false, reason: err?.message ?? "handler-error", result: null };
+    }
+  }
+
   const slMod = getSocketlibModule();
   if (slMod && typeof slMod.executeAsGM === "function") {
-    return slMod.executeAsGM(action, payload);
+    try {
+      return await slMod.executeAsGM(action, payload);
+    } catch (err) {
+      return { ok: false, reason: err?.message ?? "socketlib-error", result: null };
+    }
   }
 
   return sendNativeSocketRequest({
@@ -598,6 +725,46 @@ export async function restoreActorItemCharges({ targetActorUuid, allocations = [
 }
 
 /**
+ * Create a Poetry Chronicle JournalEntry (locally if allowed/GM, else GM relay).
+ * @param {{ actorUuid?: string | null, title: string, pages?: Array<Record<string, any>>, ownerUserIds?: string[] }} params
+ * @returns {Promise<{ ok: boolean, journalUuid?: string | null, journalId?: string | null, reason?: string }>}
+ */
+export async function createChronicleJournal({
+  actorUuid = null,
+  title,
+  pages = [],
+  ownerUserIds = [],
+} = {}) {
+  const payload = { actorUuid, title, pages, ownerUserIds };
+  const JournalEntryCls = globalThis.JournalEntry;
+  const user = globalThis.game?.user;
+  const targetActor = actorUuid ? await resolveActor(actorUuid) : null;
+  if (targetActor && targetActor.isOwner === false && user?.isGM !== true) {
+    return { ok: false, reason: "not-owner" };
+  }
+  if (user?.isGM === true || JournalEntryCls?.canUserCreate?.(user) !== false) {
+    return localCreateChronicleJournal(payload);
+  }
+  return relayToGM("createChronicleJournal", payload, targetActor);
+}
+
+/**
+ * Update module flags on a ChatMessage (locally if owner/GM, else GM relay).
+ * Restricts keys strictly to `flags.<MODULE_ID>.*`.
+ * @param {{ messageId: string, updates: Record<string, any> }} params
+ * @returns {Promise<{ ok: boolean, reason?: string }>}
+ */
+export async function updateChatCardFlag({ messageId, updates } = {}) {
+  const payload = { messageId, updates };
+  const msg = resolveChatMessage(messageId);
+  if (!msg) return { ok: false, reason: "no-message" };
+  if (msg.isOwner !== false || globalThis.game?.user?.isGM === true) {
+    return localUpdateChatCardFlag(payload);
+  }
+  return relayToGM("updateChatCardFlag", payload, null);
+}
+
+/**
  * Prompt an active non-GM owner of the target Actor (or specified user / active GM fallback)
  * to resolve a registered interactive dialog handler.
  * @param {{ targetActorUuid: string, targetUserId?: string | null, dialogType: string, payload?: Record<string, any> }} params
@@ -660,7 +827,24 @@ export async function promptOwnerChoice({
   const requestPayload = { targetActorUuid, dialogType, payload };
   const slMod = getSocketlibModule();
   if (slMod && typeof slMod.executeAsUser === "function") {
-    return slMod.executeAsUser("promptOwnerChoice", chosenUser.id, requestPayload);
+    try {
+      return await slMod.executeAsUser("promptOwnerChoice", chosenUser.id, requestPayload);
+    } catch (err) {
+      if (!chosenUser.isGM) {
+        const gmFallback = getActiveGM();
+        if (gmFallback && gmFallback.id !== chosenUser.id) {
+          if (currentUser && gmFallback.id === currentUser.id) {
+            return localRunDialogHandler(requestPayload);
+          }
+          try {
+            return await slMod.executeAsUser("promptOwnerChoice", gmFallback.id, requestPayload);
+          } catch (gmErr) {
+            return { ok: false, reason: gmErr?.message ?? "socketlib-error", result: null };
+          }
+        }
+      }
+      return { ok: false, reason: err?.message ?? "socketlib-error", result: null };
+    }
   }
 
   return sendNativeSocketRequest({

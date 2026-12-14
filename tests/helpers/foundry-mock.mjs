@@ -1268,20 +1268,43 @@ export function createFoundryEnvironment({
 
   const DialogV2 = {
     calls: [],
+    renderOnWait: false,
+    onRender: null,
     queueResult(val) {
       dialogWaitQueue.push(val);
     },
     async wait(config = {}) {
+      DialogV2.calls.push(config);
+      let dialog = null;
+      if (DialogV2.renderOnWait || typeof DialogV2.onRender === "function") {
+        dialog = {
+          element: parseMockHtmlElement(config.content) ?? new MockElement("div"),
+        };
+        if (typeof config.render === "function") {
+          await config.render({}, dialog);
+        }
+        if (typeof DialogV2.onRender === "function") {
+          await DialogV2.onRender(config, dialog);
+        }
+      }
+      if (dialogWaitQueue.length > 0) {
+        const next = dialogWaitQueue.shift();
+        if (typeof next === "function") return await next(config, dialog);
+        return next;
+      }
+      // Default: pick first button's callback/action if present
+      const firstBtn = config.buttons?.[0];
+      if (firstBtn?.callback) return await firstBtn.callback({}, firstBtn, dialog);
+      return firstBtn?.action ?? null;
+    },
+    async confirm(config = {}) {
       DialogV2.calls.push(config);
       if (dialogWaitQueue.length > 0) {
         const next = dialogWaitQueue.shift();
         if (typeof next === "function") return await next(config);
         return next;
       }
-      // Default: pick first button's callback/action if present
-      const firstBtn = config.buttons?.[0];
-      if (firstBtn?.callback) return await firstBtn.callback({}, firstBtn, null);
-      return firstBtn?.action ?? null;
+      return config.defaultYes ?? true;
     },
   };
 
@@ -1301,6 +1324,9 @@ export function createFoundryEnvironment({
   };
 
   const JournalEntry = class extends MockJournalEntry {
+    static canUserCreate(_user) {
+      return true;
+    }
     static async create(data = {}) {
       const entry = new MockJournalEntry({
         ...data,
