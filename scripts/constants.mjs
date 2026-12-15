@@ -19,7 +19,6 @@ export const FLAGS = Object.freeze({
   IS_MOUNTED_TECHNIQUE: "isMountedTechnique",
   ACTIVITY_ROLE: "activityRole",
   CHAT_CARD: "chatCard",
-  RECOVERY_COMPLETED: "recoveryCompleted",
 });
 
 export const KNIGHT_OF_THE_SADDLE_EFFECT_FLAG = FLAGS.KNIGHT_OF_THE_SADDLE_EFFECT;
@@ -99,6 +98,7 @@ export const ACTIVITY_ROLES = Object.freeze({
 
 export const CHAT_ACTIONS = Object.freeze({
   ROLL_STEED_ATTACK: "roll-steed-attack",
+  APPLY_RESTORE_INITIAL: "apply-restore-initial",
   COMPLETE_RECOVERY: "complete-recovery",
   ROLL_ANIMAL_HANDLING: "roll-animal-handling",
   ASSIGN_SUBJUGATED_STEED: "assign-subjugated-steed",

@@ -45,7 +45,6 @@ const REGISTERED_HOOKS = new WeakSet();
 const RECENT_INITIATIVE_REGAINS = new WeakMap();
 const INITIATIVE_DEDUP_WINDOW_MS = 1000;
 const IN_FLIGHT_RECOVERY_MESSAGES = new Set();
-const LOCAL_COMPLETED_RECOVERY_MESSAGES = new Map();
 
 const SIZE_LABELS = Object.freeze({
   tiny: "Tiny",
@@ -104,24 +103,6 @@ function readModuleFlag(doc, key) {
     return doc.getFlag(MODULE_ID, key);
   }
   return doc.flags?.[MODULE_ID]?.[key];
-}
-
-/**
- * Persist a module flag safely on a Document (only when the current user owns it).
- * @param {any} doc
- * @param {string} key
- * @param {any} value
- * @returns {Promise<any>}
- */
-async function writeModuleFlag(doc, key, value) {
-  if (!doc || doc.isOwner === false) return null;
-  if (typeof doc.setFlag === "function") {
-    return doc.setFlag(MODULE_ID, key, value);
-  }
-  if (typeof doc.update === "function") {
-    return doc.update({ [`flags.${MODULE_ID}.${key}`]: value });
-  }
-  return null;
 }
 
 /**
@@ -914,8 +895,8 @@ function computeSteedRecoveryHp(steed) {
 }
 
 /**
- * Execute the Restoring Your Tamed Steed trigger: sets the owned steed to 1 HP,
- * applies the Unconscious status effect, and posts a chat card with a 1-minute recovery button.
+ * Post the Restoring Your Tamed Steed chat card with reusable buttons for both
+ * the initial 1 HP + Unconscious state and the 1-minute recovery to half max HP.
  * @param {any} actor
  * @returns {Promise<{ ok: boolean, reason?: string, steed?: any, halfHp?: number, message?: any }>}
  */
@@ -929,34 +910,26 @@ export async function handleRestoreSteedPostUse(actor) {
     return { ok: false, reason: "no-steed" };
   }
 
-  if (steed.isOwner !== true) {
-    globalThis.ui?.notifications?.warn?.(
-      localize("OOD_DK.Notifications.SteedNotOwned", { steed: steed.name ?? "" }),
-    );
-    return { ok: false, reason: "not-owner" };
-  }
-
   const halfHp = computeSteedRecoveryHp(steed);
-
-  if (typeof steed.update === "function") {
-    await steed.update({ "system.attributes.hp.value": 1 });
-  }
-  if (typeof steed.toggleStatusEffect === "function") {
-    await steed.toggleStatusEffect("unconscious", { active: true });
-  }
 
   const title = localize("OOD_DK.Chat.RestoreSteedTitle");
   const bodyText = localize("OOD_DK.Chat.RestoreSteedTriggered", {
     steed: steed.name ?? "",
     halfHp,
   });
-  const buttonLabel = localize("OOD_DK.Chat.CompleteRecovery", { halfHp });
+  const initialLabel = localize("OOD_DK.Chat.ApplyRestoreInitial");
+  const recoveryLabel = localize("OOD_DK.Chat.CompleteRecovery", { halfHp });
+
+  const actionsHtml = [
+    `<button type="button" class="ood-dk-chat-btn" data-ood-dk-action="${CHAT_ACTIONS.APPLY_RESTORE_INITIAL}"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> ${escapeHtml(initialLabel)}</button>`,
+    `<button type="button" class="ood-dk-chat-btn" data-ood-dk-action="${CHAT_ACTIONS.COMPLETE_RECOVERY}"><i class="fa-solid fa-kit-medical" aria-hidden="true"></i> ${escapeHtml(recoveryLabel)}</button>`,
+  ].join("\n");
 
   const content = buildChatCardHtml({
     title,
     icon: "fa-solid fa-heart-circle-plus",
     bodyHtml: `<p>${escapeHtml(bodyText)}</p>`,
-    actionsHtml: `<button type="button" class="ood-dk-chat-btn" data-ood-dk-action="${CHAT_ACTIONS.COMPLETE_RECOVERY}"><i class="fa-solid fa-kit-medical" aria-hidden="true"></i> ${escapeHtml(buttonLabel)}</button>`,
+    actionsHtml,
   });
 
   const message = await createAutomationChatMessage({
@@ -969,7 +942,6 @@ export async function handleRestoreSteedPostUse(actor) {
         steedUuid: steed.uuid ?? null,
         halfHp,
       },
-      [FLAGS.RECOVERY_COMPLETED]: false,
     },
   });
 
@@ -977,25 +949,61 @@ export async function handleRestoreSteedPostUse(actor) {
 }
 
 /**
+ * Handle clicking the "Set 1 HP & Unconscious" button on a Restoring Your Tamed Steed card.
+ * Reusable like native Foundry dnd5e chat buttons (never permanently disables).
+ * @param {any} message
+ * @param {HTMLButtonElement | null} [button]
+ * @returns {Promise<{ ok: boolean, reason?: string, hp?: number, steed?: any }>}
+ */
+export async function handleApplyRestoreInitialAction(message, button = null) {
+  if (button) button.disabled = true;
+
+  try {
+    const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD) ?? {};
+    const rider = resolveUuidSync(cardFlags.riderUuid);
+    const steed = resolveUuidSync(cardFlags.steedUuid) ?? (rider ? getLinkedSteed(rider) : null);
+
+    if (!steed) {
+      globalThis.ui?.notifications?.warn?.(
+        localize("OOD_DK.Notifications.NoSteedWarning", { rider: rider?.name ?? "" }),
+      );
+      return { ok: false, reason: "no-steed" };
+    }
+
+    if (steed.isOwner !== true && globalThis.game?.user?.isGM !== true) {
+      globalThis.ui?.notifications?.warn?.(
+        localize("OOD_DK.Notifications.SteedNotOwned", { steed: steed.name ?? "" }),
+      );
+      return { ok: false, reason: "not-owner" };
+    }
+
+    if (typeof steed.update === "function") {
+      await steed.update({ "system.attributes.hp.value": 1 });
+    }
+    if (typeof steed.toggleStatusEffect === "function") {
+      await steed.toggleStatusEffect("unconscious", { active: true });
+    }
+
+    globalThis.ui?.notifications?.info?.(
+      localize("OOD_DK.Notifications.RestoreInitialApplied", { steed: steed.name ?? "" }),
+    );
+
+    return { ok: true, hp: 1, steed };
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+/**
  * Handle clicking the "Complete 1-Minute Recovery" button on a Restoring Your Tamed Steed card.
- * Heals the owned steed to at least half max HP (min 1 when max HP > 0), removes Unconscious,
- * guards against concurrent double-clicks, and persists completion atomically.
+ * Heals the steed to at least half max HP (min 1 when max HP > 0) and removes Unconscious.
+ * Reusable like native Foundry dnd5e chat buttons (only guards concurrent clicks, never locks out).
  * @param {any} message
  * @param {HTMLButtonElement | null} [button]
  * @returns {Promise<{ ok: boolean, reason?: string, hp?: number, steed?: any }>}
  */
 export async function handleCompleteRecoveryAction(message, button = null) {
   const msgKey = message?.uuid ?? message?.id ?? null;
-
-  if (
-    readModuleFlag(message, FLAGS.RECOVERY_COMPLETED) === true ||
-    (msgKey && LOCAL_COMPLETED_RECOVERY_MESSAGES.has(msgKey))
-  ) {
-    globalThis.ui?.notifications?.warn?.(
-      localize("OOD_DK.Notifications.RecoveryAlreadyCompleted"),
-    );
-    return { ok: false, reason: "already-completed" };
-  }
 
   if (msgKey && IN_FLIGHT_RECOVERY_MESSAGES.has(msgKey)) {
     return { ok: false, reason: "in-flight" };
@@ -1010,15 +1018,13 @@ export async function handleCompleteRecoveryAction(message, button = null) {
     const steed = resolveUuidSync(cardFlags.steedUuid) ?? (rider ? getLinkedSteed(rider) : null);
 
     if (!steed) {
-      if (button) button.disabled = false;
       globalThis.ui?.notifications?.warn?.(
         localize("OOD_DK.Notifications.NoSteedWarning", { rider: rider?.name ?? "" }),
       );
       return { ok: false, reason: "no-steed" };
     }
 
-    if (steed.isOwner !== true) {
-      if (button) button.disabled = false;
+    if (steed.isOwner !== true && globalThis.game?.user?.isGM !== true) {
       globalThis.ui?.notifications?.warn?.(
         localize("OOD_DK.Notifications.SteedNotOwned", { steed: steed.name ?? "" }),
       );
@@ -1036,38 +1042,6 @@ export async function handleCompleteRecoveryAction(message, button = null) {
       await steed.toggleStatusEffect("unconscious", { active: false });
     }
 
-    if (msgKey) {
-      LOCAL_COMPLETED_RECOVERY_MESSAGES.set(msgKey, recoveredHp);
-    }
-
-    if (message && message.isOwner !== false) {
-      const flagUpdate = {
-        [`flags.${MODULE_ID}.${FLAGS.RECOVERY_COMPLETED}`]: true,
-      };
-      if (cardFlags && typeof cardFlags === "object") {
-        flagUpdate[`flags.${MODULE_ID}.${FLAGS.CHAT_CARD}`] = {
-          ...cardFlags,
-          recoveredHp,
-        };
-      }
-      if (typeof message.update === "function") {
-        await message.update(flagUpdate);
-      } else {
-        await writeModuleFlag(message, FLAGS.RECOVERY_COMPLETED, true);
-        if (cardFlags && typeof cardFlags === "object") {
-          await writeModuleFlag(message, FLAGS.CHAT_CARD, {
-            ...cardFlags,
-            recoveredHp,
-          });
-        }
-      }
-    }
-
-    if (button) {
-      button.disabled = true;
-      button.textContent = localize("OOD_DK.Chat.RecoveryDone", { hp: recoveredHp });
-    }
-
     globalThis.ui?.notifications?.info?.(
       localize("OOD_DK.Notifications.RecoveryCompleted", {
         steed: steed.name ?? "",
@@ -1078,6 +1052,7 @@ export async function handleCompleteRecoveryAction(message, button = null) {
     return { ok: true, hp: recoveredHp, steed };
   } finally {
     if (msgKey) IN_FLIGHT_RECOVERY_MESSAGES.delete(msgKey);
+    if (button) button.disabled = false;
   }
 }
 
@@ -1452,14 +1427,6 @@ export function onPreUseActivity(activity, usageConfig, dialogConfig) {
     }
   }
 
-  // Also guard Restoring Your Tamed Steed when the linked steed is not owned by the user.
-  if (role === ACTIVITY_ROLES.RESTORE_STEED && steed && steed.isOwner !== true) {
-    globalThis.ui?.notifications?.warn?.(
-      localize("OOD_DK.Notifications.SteedNotOwned", { steed: steed.name ?? "" }),
-    );
-    return false;
-  }
-
   // 2. Guard Mounted Techniques against 0 remaining pool uses.
   if (
     role === ACTIVITY_ROLES.TRAMPLE ||
@@ -1772,8 +1739,7 @@ export async function onClassOrSubclassItemChange(item, ...args) {
 
 /**
  * `renderChatMessageHTML(message, html, context)`
- * Attaches idempotent click handlers to interactive Dragon Knight chat card buttons
- * and restores completed state (e.g., disabled 1-minute recovery button) across reloads.
+ * Attaches idempotent click handlers to interactive Dragon Knight chat card buttons.
  * @param {any} message
  * @param {HTMLElement | any} html
  */
@@ -1786,24 +1752,9 @@ export function onRenderChatMessageHTML(message, html) {
   const cardFlags = readModuleFlag(message, FLAGS.CHAT_CARD);
   if (!cardFlags) return;
 
-  const msgKey = message?.uuid ?? message?.id ?? null;
-  const isRecoveryCompleted =
-    readModuleFlag(message, FLAGS.RECOVERY_COMPLETED) === true ||
-    Boolean(msgKey && LOCAL_COMPLETED_RECOVERY_MESSAGES.has(msgKey));
-
   const buttons = root.querySelectorAll("[data-ood-dk-action]");
   for (const button of buttons) {
     const action = button.dataset?.oodDkAction ?? button.getAttribute?.("data-ood-dk-action");
-
-    if (action === CHAT_ACTIONS.COMPLETE_RECOVERY && isRecoveryCompleted) {
-      const doneHp =
-        cardFlags.recoveredHp ??
-        (msgKey ? LOCAL_COMPLETED_RECOVERY_MESSAGES.get(msgKey) : undefined) ??
-        cardFlags.halfHp ??
-        0;
-      button.disabled = true;
-      button.textContent = localize("OOD_DK.Chat.RecoveryDone", { hp: doneHp });
-    }
 
     if (button.dataset?.oodDkBound === "true") continue;
     if (button.dataset) {
@@ -1815,6 +1766,9 @@ export function onRenderChatMessageHTML(message, html) {
       switch (action) {
         case CHAT_ACTIONS.ROLL_STEED_ATTACK:
           await handleTrampleAttackAction(message, event);
+          break;
+        case CHAT_ACTIONS.APPLY_RESTORE_INITIAL:
+          await handleApplyRestoreInitialAction(message, button);
           break;
         case CHAT_ACTIONS.COMPLETE_RECOVERY:
           await handleCompleteRecoveryAction(message, button);

@@ -13,6 +13,7 @@ import {
   REPO_ROOT,
   MockActor,
   MockActiveEffect,
+  MockElement,
   getProperty,
   createFoundryEnvironment,
 } from "./helpers/foundry-mock.mjs";
@@ -28,7 +29,10 @@ import {
 import {
   computeBlessingTempHp,
   getTranceReactionOptions,
+  handleBlessingApplyTempHpAction,
   handleBlessingOfForesight,
+  handleEndPropheticTranceAction,
+  handleGainTranceExhaustionAction,
   handlePropheticTranceReaction,
   onPreCreateTranceEffect,
   registerProphecyDomain,
@@ -241,7 +245,7 @@ test("Prophecy Domain: compiled LevelDB pack round-trips cleanly via foundryvtt-
   }
 });
 
-test("Prophecy Domain: Blessing of Foresight auto-prompts on leveled Divination spells and respects higher Temp HP", async () => {
+test("Prophecy Domain: Blessing of Foresight posts reusable chat Apply Temp HP button and respects higher Temp HP", async () => {
   const env = createFoundryEnvironment({ isGM: false });
   const cleric = makeProphecyCleric({ level: 5, wisMod: 4 });
   const ally = new MockActor({
@@ -250,8 +254,12 @@ test("Prophecy Domain: Blessing of Foresight auto-prompts on leveled Divination 
     isOwner: true,
     system: { attributes: { hp: { value: 40, max: 40, temp: 3 } } },
   });
-  globalThis.game.user.targets = new Set([{ actor: ally }]);
-  globalThis.foundry.applications.api.DialogV2.wait = async () => "apply";
+  const ally2 = new MockActor({
+    _id: "prAllyActor00002",
+    name: "Patroclus",
+    isOwner: true,
+    system: { attributes: { hp: { value: 35, max: 35, temp: 12 } } },
+  });
 
   assert.equal(computeBlessingTempHp(cleric), 9);
 
@@ -271,7 +279,7 @@ test("Prophecy Domain: Blessing of Foresight auto-prompts on leveled Divination 
   );
   assert.equal(cantripRes.triggered, false);
 
-  // Leveled Divination spell with slot applies Temp HP = 9 (beats existing 3)
+  // Leveled Divination spell with slot posts chat card with reusable Apply button (no modal, no auto-mutate)
   const auguryRes = await handleBlessingOfForesight(
     { actor: cleric, item: { name: "Augury", type: "spell", system: { school: "div", level: 2 } } },
     { consume: { spellSlot: true } },
@@ -279,33 +287,48 @@ test("Prophecy Domain: Blessing of Foresight auto-prompts on leveled Divination 
     { actor: { "system.spells.spell2.value": 2 } },
   );
   assert.equal(auguryRes.triggered, true);
-  assert.equal(auguryRes.applied, true);
-  assert.equal(ally.system.attributes.hp.temp, 9);
+  assert.equal(auguryRes.tempHp, 9);
+  assert.ok(auguryRes.message);
+  assert.ok(auguryRes.message.content.includes('data-ood-pr-action="apply-blessing-temp-hp"'));
+  assert.equal(ally.system.attributes.hp.temp, 3, "Must not auto-mutate before Apply click");
 
-  // Unowned ally does not throw PermissionError, posts manual chat note instead
+  // Selecting an owned token and clicking Apply grants Temp HP = 9 (beats existing 3) and keeps button enabled
+  globalThis.canvas.tokens.controlled = [{ actor: ally }];
+  const btn = new MockElement("button", { "data-ood-pr-action": "apply-blessing-temp-hp" });
+  const applyRes1 = await handleBlessingApplyTempHpAction(auguryRes.message, btn);
+  assert.equal(applyRes1.ok, true);
+  assert.equal(ally.system.attributes.hp.temp, 9);
+  assert.equal(btn.disabled, false, "Apply button must stay enabled for reuse");
+
+  // Re-clicking on another owned token with higher existing Temp HP (12) keeps 12
+  globalThis.canvas.tokens.controlled = [{ actor: ally2 }];
+  const applyRes2 = await handleBlessingApplyTempHpAction(auguryRes.message, btn);
+  assert.equal(applyRes2.ok, true);
+  assert.equal(ally2.system.attributes.hp.temp, 12);
+  assert.equal(btn.disabled, false);
+
+  // Unowned token is skipped cleanly without PermissionError
   const remoteAlly = new MockActor({
     _id: "prRemoteAlly0001",
     name: "Achilles",
     isOwner: false,
     system: { attributes: { hp: { value: 50, max: 50, temp: 0 } } },
   });
-  globalThis.game.user.targets = new Set([{ actor: remoteAlly }]);
-  const remoteRes = await handleBlessingOfForesight(
-    { actor: cleric, item: { name: "Identify", type: "spell", system: { school: "div", level: 1 } } },
-    { consume: { spellSlot: true } },
-  );
-  assert.equal(remoteRes.triggered, true);
-  assert.equal(remoteRes.applied, false);
-  assert.ok(env.messages.length >= 2);
+  globalThis.canvas.tokens.controlled = [{ actor: remoteAlly }];
+  const remoteApply = await handleBlessingApplyTempHpAction(auguryRes.message, btn);
+  assert.equal(remoteApply.ok, false);
+  assert.equal(remoteApply.reason, "no-targets");
+  assert.equal(remoteAlly.system.attributes.hp.temp, 0);
+  assert.equal(env.messages.length >= 1, true);
 });
 
-test("Prophecy Domain: Prophetic Trance scales options at Lv 3/6/17, injects Lv 17 senses, tracks free uses, and handles Exhaustion", async () => {
-  createFoundryEnvironment({ isGM: false });
+test("Prophecy Domain: Prophetic Trance scales options at Lv 3/6/17, injects Lv 17 senses, tracks free uses, and posts reusable End/Exhaustion chat buttons", async () => {
+  const env = createFoundryEnvironment({ isGM: false });
   registerProphecyDomain();
 
   const lv3 = makeProphecyCleric({ level: 3, wisMod: 3 });
   const lv6 = makeProphecyCleric({ level: 6, wisMod: 4, hasVisions: true });
-  const lv17 = makeProphecyCleric({ level: 17, wisMod: 2, hasVisions: true, hasPerfect: true });
+  const lv17 = env.addActor(makeProphecyCleric({ level: 17, wisMod: 2, hasVisions: true, hasPerfect: true }));
 
   assert.equal(getTranceReactionOptions(lv3).length, 3);
   assert.equal(getTranceReactionOptions(lv6).length, 5);
@@ -338,7 +361,7 @@ test("Prophecy Domain: Prophetic Trance scales options at Lv 3/6/17, injects Lv 
 
   const reactionAct = lv17.items.get(PR_IDS.PROPHETIC_TRANCE).system.activities.get(PR_IDS.ACT_TRANCE_REACTION);
 
-  // 1st Reaction (2 -> 1 free remaining): keeps trance, no Exhaustion dialog
+  // 1st Reaction (2 -> 1 free remaining): keeps trance, no End/Exhaustion buttons needed
   let dialogCalls = [];
   globalThis.foundry.applications.api.DialogV2.wait = async (cfg) => {
     dialogCalls.push(cfg.window.title);
@@ -346,30 +369,40 @@ test("Prophecy Domain: Prophetic Trance scales options at Lv 3/6/17, injects Lv 
   };
   const r1 = await handlePropheticTranceReaction(reactionAct);
   assert.equal(r1.ok, true);
-  assert.equal(r1.tranceEnded, false);
   assert.equal(r1.freeReactionsRemaining, 1);
   assert.equal(dialogCalls.length, 1);
+  assert.equal(r1.message.content.includes("end-prophetic-trance"), false);
 
-  // 2nd Reaction (1 -> 0 free remaining): prompts Exhaustion; choosing exhaustion keeps trance & increments exhaustion
+  // 2nd Reaction (1 -> 0 free remaining): posts reusable End Trance / Gain Exhaustion buttons (no second modal!)
   dialogCalls = [];
   globalThis.foundry.applications.api.DialogV2.wait = async (cfg) => {
     dialogCalls.push(cfg.window.title);
-    return dialogCalls.length === 1 ? "set-19" : "exhaustion";
+    return "set-19";
   };
   const r2 = await handlePropheticTranceReaction(reactionAct);
   assert.equal(r2.ok, true);
-  assert.equal(r2.tranceEnded, false);
+  assert.equal(r2.freeReactionsRemaining, 0);
+  assert.equal(dialogCalls.length, 1, "Must not open a forced second modal");
+  assert.ok(r2.message.content.includes('data-ood-pr-action="end-prophetic-trance"'));
+  assert.ok(r2.message.content.includes('data-ood-pr-action="gain-trance-exhaustion"'));
+
+  // Clicking Gain 1 Level of Exhaustion increments exhaustion and keeps button enabled
+  const exhBtn = new MockElement("button", { "data-ood-pr-action": "gain-trance-exhaustion" });
+  const exhRes = await handleGainTranceExhaustionAction(r2.message, exhBtn);
+  assert.equal(exhRes.ok, true);
   assert.equal(lv17.system.attributes.exhaustion, 1);
+  assert.equal(exhBtn.disabled, false);
   assert.ok(lv17.effects.get(tranceEffect.id), "Trance effect must remain active after taking Exhaustion");
 
-  // 3rd Reaction (0 free remaining): choosing end deletes trance effect
-  dialogCalls = [];
-  globalThis.foundry.applications.api.DialogV2.wait = async (cfg) => {
-    dialogCalls.push(cfg.window.title);
-    return dialogCalls.length === 1 ? "sub-1d4" : "end";
-  };
-  const r3 = await handlePropheticTranceReaction(reactionAct);
-  assert.equal(r3.ok, true);
-  assert.equal(r3.tranceEnded, true);
+  // Clicking End Prophetic Trance deletes trance effect and keeps button enabled
+  const endBtn = new MockElement("button", { "data-ood-pr-action": "end-prophetic-trance" });
+  const endRes = await handleEndPropheticTranceAction(r2.message, endBtn);
+  assert.equal(endRes.ok, true);
+  assert.equal(endRes.tranceEnded, true);
+  assert.equal(endBtn.disabled, false);
   assert.equal(lv17.effects.get(tranceEffect.id), undefined, "Trance effect must be deleted on End");
+
+  // Even without active trance effect, Reaction still works (soft warning, no hard block)
+  const rNoEffect = await handlePropheticTranceReaction(reactionAct);
+  assert.equal(rNoEffect.ok, true);
 });

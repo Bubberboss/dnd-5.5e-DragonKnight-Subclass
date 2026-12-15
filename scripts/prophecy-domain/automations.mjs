@@ -88,8 +88,67 @@ async function evaluateFormula(formula) {
   return { total: 0, roll: null };
 }
 
+const PR_CHAT_ACTIONS = Object.freeze({
+  APPLY_BLESSING_TEMP_HP: "apply-blessing-temp-hp",
+  END_TRANCE: "end-prophetic-trance",
+  GAIN_EXHAUSTION: "gain-trance-exhaustion",
+});
+
+function resolveUuidSync(uuid) {
+  if (!uuid || typeof uuid !== "string") return null;
+  const trimmed = uuid.trim();
+  if (!trimmed) return null;
+  try {
+    const fn = globalThis.foundry?.utils?.fromUuidSync ?? globalThis.fromUuidSync;
+    if (typeof fn === "function") {
+      const doc = fn(trimmed);
+      if (doc) return doc.actor ?? doc;
+    }
+  } catch {
+    // Fall through to actor/token lookup.
+  }
+  for (const actor of iterateCollection(globalThis.game?.actors)) {
+    if (actor?.uuid === trimmed) return actor;
+  }
+  for (const token of iterateCollection(globalThis.canvas?.tokens?.placeables)) {
+    if (token?.actor?.uuid === trimmed || token?.document?.uuid === trimmed) {
+      return token.actor ?? token.document?.actor ?? null;
+    }
+  }
+  return null;
+}
+
+function getSelectedOrTargetedActors() {
+  const controlled = iterateCollection(globalThis.canvas?.tokens?.controlled);
+  const rawList = controlled.length > 0 ? controlled : iterateCollection(globalThis.game?.user?.targets);
+  const actors = [];
+  const seen = new Set();
+  for (const entry of rawList) {
+    const actor = entry?.actor ?? (entry?.documentName === "Actor" ? entry : null);
+    if (!actor) continue;
+    const key = actor.uuid ?? actor.id ?? actor;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    actors.push(actor);
+  }
+  return actors;
+}
+
+function buildPrChatCardHtml({ title, icon = "fa-solid fa-eye", bodyHtml, actionsHtml = "" }) {
+  const actions = actionsHtml ? `  <div class="ood-dk-chat-actions">${actionsHtml}</div>` : "";
+  return [
+    `<div class="ood-dk-chat-card">`,
+    `  <div class="ood-dk-chat-header"><i class="${escapeHtml(icon)}" aria-hidden="true"></i><span>${escapeHtml(title)}</span></div>`,
+    `  <div class="ood-dk-chat-body">${bodyHtml}</div>`,
+    actions,
+    `</div>`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /* -------------------------------------------------------------------------- */
-/*  1. Blessing of Foresight Auto-Prompt                                      */
+/*  1. Blessing of Foresight Chat Apply Card                                  */
 /* -------------------------------------------------------------------------- */
 
 function consumedLeveledSpellSlot(item, usageConfig, updates) {
@@ -106,14 +165,6 @@ function consumedLeveledSpellSlot(item, usageConfig, updates) {
     }
   }
   return usageConfig?.consume?.spellSlot === true;
-}
-
-function getCurrentTargetActor() {
-  const targets = iterateCollection(globalThis.game?.user?.targets);
-  for (const token of targets) {
-    if (token?.actor) return token.actor;
-  }
-  return null;
 }
 
 export function computeBlessingTempHp(actor) {
@@ -134,86 +185,66 @@ export async function handleBlessingOfForesight(activity, usageConfig = {}, _mes
   const tempHp = computeBlessingTempHp(actor);
   if (tempHp <= 0) return { triggered: false, reason: "zero-temp-hp" };
 
-  const target = getCurrentTargetActor() ?? actor;
-  const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
+  const bodyText = prLocalize("OOD_PR.Blessing.CardBody", {
+    spell: item.name ?? "",
+    temp: tempHp,
+  });
+  const btnLabel = prLocalize("OOD_PR.Blessing.ApplyTempHpBtn", { temp: tempHp });
 
-  if (DialogV2 && typeof DialogV2.wait === "function") {
-    const choice = await DialogV2.wait({
-      window: { title: prLocalize("OOD_PR.Blessing.Title") },
-      content: `<p>${escapeHtml(
-        prLocalize("OOD_PR.Blessing.Prompt", {
-          spell: item.name ?? "",
-          target: target.name ?? "",
-          temp: tempHp,
-        }),
-      )}</p>`,
-      buttons: [
-        {
-          action: "apply",
-          label: prLocalize("OOD_PR.Blessing.Apply", { target: target.name ?? "", temp: tempHp }),
-          icon: "fa-solid fa-shield-heart",
-          default: true,
-        },
-        {
-          action: "skip",
-          label: prLocalize("OOD_PR.Common.Cancel"),
-          icon: "fa-solid fa-xmark",
-        },
-      ],
-      rejectClose: false,
-    });
+  const message = await createChatMessage({
+    actor,
+    content: buildPrChatCardHtml({
+      title: prLocalize("OOD_PR.Blessing.Title"),
+      icon: "fa-solid fa-shield-heart",
+      bodyHtml: `<p>${escapeHtml(bodyText)}</p>`,
+      actionsHtml: `<button type="button" class="ood-dk-chat-btn" data-ood-pr-action="${PR_CHAT_ACTIONS.APPLY_BLESSING_TEMP_HP}"><i class="fa-solid fa-shield-heart" aria-hidden="true"></i> ${escapeHtml(btnLabel)}</button>`,
+    }),
+    flags: {
+      [PR_FLAGS.CHAT_CARD]: {
+        type: "blessing-temp-hp",
+        clericUuid: actor.uuid ?? null,
+        tempHp,
+      },
+    },
+  });
 
-    if (choice !== "apply") {
-      return { triggered: true, applied: false, tempHp, target };
+  return { triggered: true, tempHp, message };
+}
+
+export async function handleBlessingApplyTempHpAction(message, button = null) {
+  const cardFlags = readFlag(message, PR_FLAGS.CHAT_CARD) ?? {};
+  const tempHp = Math.max(0, Math.floor(Number(cardFlags.tempHp ?? 0) || 0));
+  if (tempHp <= 0) return { ok: false, reason: "zero-temp-hp" };
+
+  if (button) button.disabled = true;
+  try {
+    const isGM = globalThis.game?.user?.isGM === true;
+    const allowed = getSelectedOrTargetedActors().filter((a) => isGM || a.isOwner !== false);
+    if (allowed.length === 0) {
+      globalThis.ui?.notifications?.warn?.(prLocalize("OOD_PR.Blessing.SelectTokenToApply"));
+      return { ok: false, reason: "no-targets" };
     }
-  } else {
-    const userId = globalThis.game?.user?.id;
-    await createChatMessage({
-      actor,
-      whisper: userId ? [userId] : null,
-      content: `<p><strong>${escapeHtml(prLocalize("OOD_PR.Blessing.Title"))}</strong>: ${escapeHtml(
-        prLocalize("OOD_PR.Blessing.WhisperFallback", {
-          target: target.name ?? "",
-          temp: tempHp,
-        }),
-      )}</p>`,
-      flags: { [PR_FLAGS.CHAT_CARD]: { type: "blessing-whisper", tempHp, targetUuid: target.uuid ?? null } },
-    });
-    return { triggered: true, applied: false, tempHp, target };
-  }
 
-  // Respect standard 5e rule: keep the higher Temporary Hit Points value, and avoid PermissionError on unowned targets.
-  const canMutateTarget = Boolean(target.isOwner || globalThis.game?.user?.isGM);
-  if (canMutateTarget && typeof target.update === "function") {
-    const currentTemp = Math.max(0, Number(target.system?.attributes?.hp?.temp ?? 0) || 0);
-    const nextTemp = Math.max(currentTemp, tempHp);
-    if (nextTemp > currentTemp) {
-      await target.update({ "system.attributes.hp.temp": nextTemp });
-    }
-    await createChatMessage({
-      actor,
-      content: `<p><strong>${escapeHtml(prLocalize("OOD_PR.Blessing.Title"))}</strong>: ${escapeHtml(
+    const applied = [];
+    for (const target of allowed) {
+      const currentTemp = Math.max(0, Number(target.system?.attributes?.hp?.temp ?? 0) || 0);
+      const nextTemp = Math.max(currentTemp, tempHp);
+      if (nextTemp > currentTemp && typeof target.update === "function") {
+        await target.update({ "system.attributes.hp.temp": nextTemp });
+      }
+      applied.push({ actor: target, tempHp: nextTemp });
+      globalThis.ui?.notifications?.info?.(
         prLocalize("OOD_PR.Blessing.AppliedChat", {
           target: target.name ?? "",
           temp: nextTemp,
         }),
-      )}</p>`,
-      flags: { [PR_FLAGS.CHAT_CARD]: { type: "blessing-applied", tempHp: nextTemp, targetUuid: target.uuid ?? null } },
-    });
-    return { triggered: true, applied: true, tempHp: nextTemp, target };
-  }
+      );
+    }
 
-  await createChatMessage({
-    actor,
-    content: `<p><strong>${escapeHtml(prLocalize("OOD_PR.Blessing.Title"))}</strong>: ${escapeHtml(
-      prLocalize("OOD_PR.Blessing.ManualApplyChat", {
-        target: target.name ?? "",
-        temp: tempHp,
-      }),
-    )}</p>`,
-    flags: { [PR_FLAGS.CHAT_CARD]: { type: "blessing-manual", tempHp, targetUuid: target.uuid ?? null } },
-  });
-  return { triggered: true, applied: false, tempHp, target };
+    return { ok: true, tempHp, applied };
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -294,8 +325,8 @@ export async function handlePropheticTranceReaction(activity) {
 
   const tranceEffect = getActiveTranceEffect(actor);
   if (!tranceEffect) {
+    // Warn gently instead of hard-blocking so players/GMs can still use the Reaction if they forgot to toggle the effect.
     globalThis.ui?.notifications?.warn?.(prLocalize("OOD_PR.Trance.NotActiveWarn"));
-    return { ok: false, reason: "not-in-trance" };
   }
 
   const options = getTranceReactionOptions(actor);
@@ -324,6 +355,24 @@ export async function handlePropheticTranceReaction(activity) {
     rollTotal = evaluated.total;
   }
 
+  // Level 17 Perfect Foresight free reaction tracking.
+  let freeReactionsRemaining = 0;
+  const hasPerfect = hasProphecyFeature(actor, PR_ITEM_IDENTIFIERS.PERFECT_FORESIGHT);
+  if (hasPerfect && tranceEffect) {
+    const rawRemaining = readFlag(tranceEffect, PR_FLAGS.FREE_REACTIONS);
+    const remaining =
+      rawRemaining === undefined
+        ? Math.max(1, getWisdomMod(actor))
+        : Math.max(0, Math.floor(Number(rawRemaining) || 0));
+    freeReactionsRemaining = Math.max(0, remaining - 1);
+
+    if (typeof tranceEffect.setFlag === "function") {
+      await tranceEffect.setFlag(MODULE_ID, PR_FLAGS.FREE_REACTIONS, freeReactionsRemaining);
+    } else if (typeof tranceEffect.update === "function") {
+      await tranceEffect.update({ [`flags.${MODULE_ID}.${PR_FLAGS.FREE_REACTIONS}`]: freeReactionsRemaining });
+    }
+  }
+
   const chatBody =
     rollTotal !== null
       ? prLocalize("OOD_PR.Trance.ChatRollResult", {
@@ -337,54 +386,76 @@ export async function handlePropheticTranceReaction(activity) {
           effect: chosen.label,
         });
 
-  await createChatMessage({
+  const showContinueActions = freeReactionsRemaining <= 0;
+  const actionsHtml = showContinueActions
+    ? [
+        `<button type="button" class="ood-dk-chat-btn" data-ood-pr-action="${PR_CHAT_ACTIONS.END_TRANCE}"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i> ${escapeHtml(prLocalize("OOD_PR.Trance.EndButton"))}</button>`,
+        `<button type="button" class="ood-dk-chat-btn" data-ood-pr-action="${PR_CHAT_ACTIONS.GAIN_EXHAUSTION}"><i class="fa-solid fa-skull" aria-hidden="true"></i> ${escapeHtml(prLocalize("OOD_PR.Trance.ExhaustionButton"))}</button>`,
+      ].join("\n")
+    : "";
+
+  const message = await createChatMessage({
     actor,
-    content: `<p><strong>${escapeHtml(prLocalize("OOD_PR.Trance.Title"))}</strong>: ${escapeHtml(chatBody)}</p>`,
-    flags: { [PR_FLAGS.CHAT_CARD]: { type: "trance-reaction", optionId: chosen.id, rollTotal } },
+    content: buildPrChatCardHtml({
+      title: prLocalize("OOD_PR.Trance.Title"),
+      icon: "fa-solid fa-eye",
+      bodyHtml: `<p>${escapeHtml(chatBody)}</p>`,
+      actionsHtml,
+    }),
+    flags: {
+      [PR_FLAGS.CHAT_CARD]: {
+        type: "trance-reaction",
+        actorUuid: actor.uuid ?? null,
+        optionId: chosen.id,
+        rollTotal,
+      },
+    },
   });
 
-  // Level 17 Perfect Foresight free reaction tracking before exhaustion prompt.
-  const hasPerfect = hasProphecyFeature(actor, PR_ITEM_IDENTIFIERS.PERFECT_FORESIGHT);
-  if (hasPerfect) {
-    const rawRemaining = readFlag(tranceEffect, PR_FLAGS.FREE_REACTIONS);
-    const remaining =
-      rawRemaining === undefined
-        ? Math.max(1, getWisdomMod(actor))
-        : Math.max(0, Math.floor(Number(rawRemaining) || 0));
-    const nextRemaining = Math.max(0, remaining - 1);
+  return {
+    ok: true,
+    option: chosen.id,
+    rollTotal,
+    freeReactionsRemaining,
+    message,
+  };
+}
 
-    if (typeof tranceEffect.setFlag === "function") {
-      await tranceEffect.setFlag(MODULE_ID, PR_FLAGS.FREE_REACTIONS, nextRemaining);
-    } else if (typeof tranceEffect.update === "function") {
-      await tranceEffect.update({ [`flags.${MODULE_ID}.${PR_FLAGS.FREE_REACTIONS}`]: nextRemaining });
-    }
-
-    if (nextRemaining > 0) {
-      return { ok: true, option: chosen.id, rollTotal, tranceEnded: false, freeReactionsRemaining: nextRemaining };
-    }
+export async function handleEndPropheticTranceAction(message, button = null) {
+  const cardFlags = readFlag(message, PR_FLAGS.CHAT_CARD) ?? {};
+  const actor = resolveUuidSync(cardFlags.actorUuid);
+  if (!actor || (actor.isOwner === false && globalThis.game?.user?.isGM !== true)) {
+    return { ok: false, reason: "not-owner" };
   }
 
-  // Prompt to end trance or gain 1 level of Exhaustion to continue.
-  const endChoice = await DialogV2.wait({
-    window: { title: prLocalize("OOD_PR.Trance.EndPromptTitle") },
-    content: `<p>${escapeHtml(prLocalize("OOD_PR.Trance.EndPromptBody"))}</p>`,
-    buttons: [
-      {
-        action: "end",
-        label: prLocalize("OOD_PR.Trance.EndButton"),
-        icon: "fa-solid fa-eye-slash",
-        default: true,
-      },
-      {
-        action: "exhaustion",
-        label: prLocalize("OOD_PR.Trance.ExhaustionButton"),
-        icon: "fa-solid fa-skull",
-      },
-    ],
-    rejectClose: false,
-  });
+  if (button) button.disabled = true;
+  try {
+    const tranceEffect = getActiveTranceEffect(actor);
+    if (!tranceEffect) {
+      globalThis.ui?.notifications?.warn?.(prLocalize("OOD_PR.Trance.NotActiveWarn"));
+      return { ok: false, reason: "not-in-trance" };
+    }
+    if (typeof tranceEffect.delete === "function") {
+      await tranceEffect.delete();
+    }
+    globalThis.ui?.notifications?.info?.(
+      prLocalize("OOD_PR.Trance.EndedChat", { actor: actor.name ?? "" }),
+    );
+    return { ok: true, tranceEnded: true };
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
 
-  if (endChoice === "exhaustion") {
+export async function handleGainTranceExhaustionAction(message, button = null) {
+  const cardFlags = readFlag(message, PR_FLAGS.CHAT_CARD) ?? {};
+  const actor = resolveUuidSync(cardFlags.actorUuid);
+  if (!actor || (actor.isOwner === false && globalThis.game?.user?.isGM !== true)) {
+    return { ok: false, reason: "not-owner" };
+  }
+
+  if (button) button.disabled = true;
+  try {
     const currentExh = Math.max(0, Number(actor.system?.attributes?.exhaustion ?? 0) || 0);
     const nextExh = currentExh + 1;
     if (typeof actor.update === "function") {
@@ -397,13 +468,39 @@ export async function handlePropheticTranceReaction(activity) {
       )}</p>`,
       flags: { [PR_FLAGS.CHAT_CARD]: { type: "trance-exhaustion", exhaustion: nextExh } },
     });
-    return { ok: true, option: chosen.id, rollTotal, tranceEnded: false, exhaustion: nextExh };
+    return { ok: true, exhaustion: nextExh };
+  } finally {
+    if (button) button.disabled = false;
   }
+}
 
-  if (typeof tranceEffect.delete === "function") {
-    await tranceEffect.delete();
+export function onProphecyRenderChatMessageHTML(message, html) {
+  const root =
+    html instanceof Object && typeof html.querySelectorAll === "function"
+      ? html
+      : html?.[0] ?? null;
+  if (!root || typeof root.querySelectorAll !== "function") return;
+
+  const cardFlags = readFlag(message, PR_FLAGS.CHAT_CARD);
+  if (!cardFlags) return;
+
+  for (const button of root.querySelectorAll("[data-ood-pr-action]")) {
+    const action = button.dataset?.oodPrAction ?? button.getAttribute?.("data-ood-pr-action");
+    if (button.dataset?.oodPrBound === "true") continue;
+    if (button.dataset) button.dataset.oodPrBound = "true";
+
+    button.addEventListener("click", async (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      if (action === PR_CHAT_ACTIONS.APPLY_BLESSING_TEMP_HP) {
+        await handleBlessingApplyTempHpAction(message, button);
+      } else if (action === PR_CHAT_ACTIONS.END_TRANCE) {
+        await handleEndPropheticTranceAction(message, button);
+      } else if (action === PR_CHAT_ACTIONS.GAIN_EXHAUSTION) {
+        await handleGainTranceExhaustionAction(message, button);
+      }
+    });
   }
-  return { ok: true, option: chosen.id, rollTotal, tranceEnded: true };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -428,4 +525,6 @@ export function registerProphecyDomain() {
   HooksApi.on("dnd5e.postUseActivity", (activity) => {
     void handlePropheticTranceReaction(activity);
   });
+
+  HooksApi.on("renderChatMessageHTML", onProphecyRenderChatMessageHTML);
 }

@@ -460,57 +460,6 @@ async function localCreateChronicleJournal({
   }
 }
 
-function resolveChatMessage(messageId) {
-  if (!messageId) return null;
-  const messages = globalThis.game?.messages;
-  const direct = messages?.get?.(messageId) ?? null;
-  if (direct) return direct;
-  for (const m of iterateCollection(messages)) {
-    if (m?.id === messageId || m?._id === messageId || m?.uuid === messageId) return m;
-  }
-  const syncFn = globalThis.foundry?.utils?.fromUuidSync ?? globalThis.fromUuidSync;
-  if (typeof syncFn === "function") {
-    try {
-      const uuid = String(messageId).startsWith("ChatMessage.")
-        ? String(messageId)
-        : `ChatMessage.${messageId}`;
-      return syncFn(uuid) ?? null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
-async function localUpdateChatCardFlag({ messageId, updates } = {}) {
-  const msg = resolveChatMessage(messageId);
-  if (!msg) return { ok: false, reason: "no-message" };
-  if (!updates || typeof updates !== "object") {
-    return { ok: false, reason: "invalid-updates" };
-  }
-
-  const allowedPrefix = `flags.${MODULE_ID}.`;
-  const safeUpdates = {};
-  for (const [key, value] of Object.entries(updates)) {
-    if (key.startsWith(allowedPrefix) && key.length > allowedPrefix.length) {
-      safeUpdates[key] = value;
-    }
-  }
-  if (Object.keys(safeUpdates).length === 0) {
-    return { ok: false, reason: "no-allowed-keys" };
-  }
-
-  if (typeof msg.update !== "function") {
-    return { ok: false, reason: "no-update-method" };
-  }
-  try {
-    await msg.update(safeUpdates);
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, reason: err?.message ?? "update-failed" };
-  }
-}
-
 const LOCAL_ACTIONS = Object.freeze({
   applyEffectToActor: localApplyEffectToActor,
   removeEffectsFromActor: localRemoveEffectsFromActor,
@@ -518,7 +467,6 @@ const LOCAL_ACTIONS = Object.freeze({
   restoreActorItemCharges: localRestoreActorItemCharges,
   promptOwnerChoice: localRunDialogHandler,
   createChronicleJournal: localCreateChronicleJournal,
-  updateChatCardFlag: localUpdateChatCardFlag,
 });
 
 /* --------------------------------------------------------------------------
@@ -814,22 +762,6 @@ export async function createChronicleJournal({
     return localCreateChronicleJournal(payload);
   }
   return relayToGM("createChronicleJournal", payload, targetActor);
-}
-
-/**
- * Update module flags on a ChatMessage (locally if owner/GM, else GM relay).
- * Restricts keys strictly to `flags.<MODULE_ID>.*`.
- * @param {{ messageId: string, updates: Record<string, any> }} params
- * @returns {Promise<{ ok: boolean, reason?: string }>}
- */
-export async function updateChatCardFlag({ messageId, updates } = {}) {
-  const payload = { messageId, updates };
-  const msg = resolveChatMessage(messageId);
-  if (!msg) return { ok: false, reason: "no-message" };
-  if (msg.isOwner !== false || globalThis.game?.user?.isGM === true) {
-    return localUpdateChatCardFlag(payload);
-  }
-  return relayToGM("updateChatCardFlag", payload, null);
 }
 
 /**

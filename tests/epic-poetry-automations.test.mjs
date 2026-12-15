@@ -459,32 +459,36 @@ test("Epic Poetry Lv 3: Nat 1/Nat 20 detection, Armored Poet <=5 ft waiver vs >5
     assert.equal(isWithinArmoredPoetRange(bard, ally1), true);
     assert.equal(isWithinArmoredPoetRange(bard, ally2), false);
 
-    // 3. Target limit max(1, CHA mod) = 3 blocks 4 targets for Excellence/Comedy
-    const tooManyRes = await composeEpicVerse({
-      bardActor: bard,
-      kind: "excellence",
-      targets: [ally1, ally2, ally3, ally4],
-      triggerActor: ally1,
-    });
-    assert.equal(tooManyRes.ok, false);
-    assert.equal(tooManyRes.reason, "too-many-targets");
+    const clickApplyEpicVerse = async (message, actors) => {
+      env.canvas.tokens.controlled = actors.map((actor) => ({ actor }));
+      const root = new MockElement("div");
+      const btn = new MockElement("button", { "data-ood-ep-action": "apply-verse-effect" });
+      root.appendChild(btn);
+      onEpicVersesRenderChatMessageHTML(message, root);
+      await btn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
+      assert.equal(btn.disabled, false, "Apply button must stay enabled after click");
+    };
 
-    // 4. <= 5 ft Armored Poet waives BI even when 0 BI remaining!
+    // 3. <= 5 ft Armored Poet waives BI even when 0 BI remaining and posts reusable Apply button
     const comedyAct = bard.items.get("itmEpicVerses001").system.activities.get("actComedy0000001");
     assert.equal(
-      onEpicVersesPreUseActivity(comedyAct, { triggerActor: ally1, targets: [ally1] }),
+      onEpicVersesPreUseActivity(comedyAct, { triggerActor: ally1 }),
       undefined,
       "Armored Poet within 5 ft must allow reaction even with 0 BI remaining"
     );
     const freeRes = await onEpicVersesPostUseActivity(
       comedyAct,
-      { targets: [ally1, ally2], triggerActor: ally1 },
+      { triggerActor: ally1 },
       {}
     );
     assert.equal(freeRes.ok, true);
     assert.equal(freeRes.within5Ft, true);
+    assert.ok(freeRes.message?.content.includes('data-ood-ep-action="apply-verse-effect"'));
     assert.equal(getVerseCount(bard), 1, "Verse count must increment by 1");
     assert.equal(bard.items.get("itmBI00000000001").system.uses.spent, 3, "0 BI spent when within 5 ft");
+
+    // Apply Comedy from chat button onto selected owned tokens
+    await clickApplyEpicVerse(freeRes.message, [ally1, ally2]);
 
     // Verify Comedy one-shot Disadvantage applies & expires on next D20 Test
     const d20Config = {};
@@ -500,7 +504,7 @@ test("Epic Poetry Lv 3: Nat 1/Nat 20 detection, Armored Poet <=5 ft waiver vs >5
     // Clean up ally1 comedy effect for next test
     await consumeOneShotEffectsAfterRoll(ally1, { hookType: "attack" });
 
-    // 5. > 5 ft blocks when 0 BI remaining
+    // 4. > 5 ft blocks when 0 BI remaining
     assert.equal(
       onEpicVersesPreUseActivity(comedyAct, { triggerActor: ally2 }),
       false,
@@ -512,7 +516,6 @@ test("Epic Poetry Lv 3: Nat 1/Nat 20 detection, Armored Poet <=5 ft waiver vs >5
     const excelRes = await composeEpicVerse({
       bardActor: bard,
       kind: "excellence",
-      targets: [ally2],
       triggerActor: ally2,
     });
     assert.equal(excelRes.ok, true);
@@ -520,13 +523,14 @@ test("Epic Poetry Lv 3: Nat 1/Nat 20 detection, Armored Poet <=5 ft waiver vs >5
     assert.equal(bard.items.get("itmBI00000000001").system.uses.spent, 2, "Must deduct 1 BI when > 5 ft");
     assert.equal(getVerseCount(bard), 2);
 
+    await clickApplyEpicVerse(excelRes.message, [ally2]);
     const excelCfg = {};
     applyOneShotD20Modifiers(excelCfg, { hookType: "d20", actor: ally2 });
     assert.equal(excelCfg.advantage, true);
     await consumeOneShotEffectsAfterRoll(ally2, { hookType: "d20" });
     assert.equal(ally2.effects.size, 0);
 
-    // 6. Irony: failed BI roll -> subtracts penalty on attack/save, preserved across skill checks
+    // 5. Irony: failed BI roll -> subtracts penalty on attack/save, preserved across skill checks
     const biOut = await registerBiRollOutcome({
       allyActor: ally2,
       biRollTotal: 5,
@@ -539,12 +543,13 @@ test("Epic Poetry Lv 3: Nat 1/Nat 20 detection, Armored Poet <=5 ft waiver vs >5
     const ironyRes = await composeEpicVerse({
       bardActor: bard,
       kind: "irony",
-      targets: [ally3],
       triggerActor: ally2,
     });
     assert.equal(ironyRes.ok, true);
     assert.equal(ironyRes.penalty, 5);
     assert.equal(getVerseCount(bard), 3);
+
+    await clickApplyEpicVerse(ironyRes.message, [ally3]);
 
     // Skill check must NOT apply penalty and must NOT expire Irony
     const skillCfg = { parts: [] };
@@ -561,7 +566,7 @@ test("Epic Poetry Lv 3: Nat 1/Nat 20 detection, Armored Poet <=5 ft waiver vs >5
     await consumeOneShotEffectsAfterRoll(ally3, { hookType: "attack" });
     assert.equal(ally3.effects.size, 0, "Irony must expire after attack/save");
 
-    // 7. Tragedy: 0-HP ally healing via socket (within 5 ft free BI)
+    // 6. Tragedy: 0-HP ally healing via chat Apply button (within 5 ft free BI)
     env.Roll.queueResult(4);
     const tragedyRes = await composeEpicVerse({
       bardActor: bard,
@@ -571,6 +576,8 @@ test("Epic Poetry Lv 3: Nat 1/Nat 20 detection, Armored Poet <=5 ft waiver vs >5
     assert.equal(tragedyRes.ok, true);
     assert.equal(tragedyRes.within5Ft, true);
     assert.equal(tragedyRes.healAmount, 4);
+    assert.equal(ally1.system.attributes.hp.value, 0, "Must not auto-heal before clicking Apply button");
+    await clickApplyEpicVerse(tragedyRes.message, [ally1]);
     assert.equal(ally1.system.attributes.hp.value, 4);
     assert.equal(getVerseCount(bard), 4);
   } finally {
@@ -705,13 +712,16 @@ test("Epic Poetry Lv 6: Inspire vs Regain disambiguation, enforceVerseThresholds
     const powerMsg = await onPowerRollAttack([advRoll], { subject: ally, attackMode: "mwak" });
     assert.ok(powerMsg, "Power must post Advantage lower-d20 reroll button");
     env.Roll.queueResult(18);
-    const rerollRes = await handlePowerAdvantageReroll(powerMsg);
+    const powerBtn = new MockElement("button", { "data-ood-ep-action": "power-reroll" });
+    const rerollRes = await handlePowerAdvantageReroll(powerMsg, powerBtn);
     assert.equal(rerollRes.ok, true);
     assert.equal(rerollRes.oldRoll, 4);
     assert.equal(rerollRes.newRoll, 18);
     assert.equal(rerollRes.total, 21); // 18 + (19 - 16)
-    // Second click blocked
-    assert.equal((await handlePowerAdvantageReroll(powerMsg)).reason, "already-used");
+    assert.equal(powerBtn.disabled, false, "Power reroll button must stay enabled (native Foundry behavior)");
+    // Second click stays allowed (no permanent lockout)
+    env.Roll.queueResult(12);
+    assert.equal((await handlePowerAdvantageReroll(powerMsg, powerBtn)).ok, true);
 
     // 8. Spellheart (+1 spell DC & msak/rsak)
     const spellheartData = buildInspirationalVerseEffectData({
@@ -742,7 +752,7 @@ test("Epic Poetry Lv 6: Inspire vs Regain disambiguation, enforceVerseThresholds
     assert.equal(ally.system.attributes.hp.value, 7);
     assert.equal(ally.effects.size, 0, "Protection effect must be expended on trigger");
 
-    // Post-use picker integration check
+    // Post-use picker integration check: always posts reusable Apply button in chat
     env.game.user.targets = new Set([{ actor: ally }]);
     env.DialogV2.queueResult({ verseKey: "agility", damageType: null });
     const postUseRes = await onInspirationalPostUseActivity(
@@ -751,7 +761,17 @@ test("Epic Poetry Lv 6: Inspire vs Regain disambiguation, enforceVerseThresholds
       {}
     );
     assert.equal(postUseRes.ok, true);
+    assert.equal(postUseRes.pendingApply, true);
+    assert.equal(ally.effects.size, 0, "Must not auto-apply before clicking chat Apply button");
+
+    env.canvas.tokens.controlled = [{ actor: ally }];
+    const applyRoot = new MockElement("div");
+    const applyBtn = new MockElement("button", { "data-ood-ep-action": "apply-inspirational-verse" });
+    applyRoot.appendChild(applyBtn);
+    onInspirationalRenderChatMessageHTML(postUseRes.message, applyRoot);
+    await applyBtn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
     assert.equal(ally.effects.size, 1);
+    assert.equal(applyBtn.disabled, false);
   } finally {
     env.cleanup();
   }
@@ -903,10 +923,11 @@ test("Epic Poetry Lv 14: Poetic End guards, strict LR/dawn recoverAll filter, ch
     assert.equal(ally2.items.get("itmChannel000001").system.uses.spent, 0);
     assert.equal(getPoeticEndRestsRemaining(bard), 3);
 
-    // 4. Cooldown blocks reuse while restsRemaining > 0
+    // 4. Cooldown warns gently instead of hard-blocking reuse while restsRemaining > 0
     await applyInspirationalVerse({ bardActor: bard, targetActor: ally1, verseKey: "agility" });
-    assert.equal(onPoeticEndPreUseActivity(poeticEndAct), false);
-    assert.equal((await executePoeticEnd(bard)).reason, "cooldown");
+    const warnBefore = env.notifications.warn.length;
+    assert.equal(onPoeticEndPreUseActivity(poeticEndAct), undefined, "Cooldown must warn without hard-blocking");
+    assert.ok(env.notifications.warn.length > warnBefore);
 
     // 5. Short rest does NOT decrement; 3 Long Rests decrement 3 -> 2 -> 1 -> 0
     await decrementPoeticEndOnLongRest(bard, { longRest: false, type: "short" });
@@ -1163,7 +1184,15 @@ test("Epic Poetry Lv 3 regression: Tragedy subsequentActions=false, rollSavingTh
     assert.equal(postCfg.subsequentActions, false);
     assert.equal(tragRes.ok, true);
     assert.equal(tragRes.healAmount, 6);
+    assert.equal(ally.system.attributes.hp.value, 0, "Tragedy must not auto-heal before clicking Apply");
+    env.canvas.tokens.controlled = [{ actor: ally }];
+    const tragRoot = new MockElement("div");
+    const tragBtn = new MockElement("button", { "data-ood-ep-action": "apply-verse-effect" });
+    tragRoot.appendChild(tragBtn);
+    onEpicVersesRenderChatMessageHTML(tragRes.message, tragRoot);
+    await tragBtn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
     assert.equal(ally.system.attributes.hp.value, 6);
+    assert.equal(tragBtn.disabled, false);
 
     // 3. Firing rollSavingThrow + rollDeathSave (and rollSavingThrow + rollConcentration) with same rolls array
     //    only triggers 1 Reaction prompt and 1 effect removal
@@ -1304,7 +1333,7 @@ test("Epic Poetry Lv 6 regression: isWeaponOrUnarmedAttack spell+attackMode, Pow
     assert.equal(spellCfg.rolls[0].options.criticalSuccess, undefined);
 
     // 2. primaryRoll.total === 0 computes modifierDelta accurately (-oldHigherDie, not 0)
-    //    and non-owner handlePowerAdvantageReroll relays epChatCard.used = true via updateChatCardFlag
+    //    and non-owner handlePowerAdvantageReroll works cleanly without locking the chat card
     const zeroRoll = {
       total: 0,
       terms: [{ faces: 20, results: [{ result: 2, active: false }, { result: 5, active: true }] }],
@@ -1316,34 +1345,13 @@ test("Epic Poetry Lv 6 regression: isWeaponOrUnarmedAttack spell+attackMode, Pow
 
     powerMsg.isOwner = false;
     powerMsg.author = "gm1";
-    let flagRelayCount = 0;
-    env.game.socket.on(`module.${MODULE_ID}`, (msg) => {
-      if (msg?.kind === "ep-request" && msg.targetUserId === "gm1" && msg.action === "updateChatCardFlag") {
-        flagRelayCount += 1;
-        const targetMsg = env.messages.find((m) => m.id === msg.payload.messageId);
-        if (targetMsg) {
-          for (const [k, v] of Object.entries(msg.payload.updates)) {
-            const parts = k.split(".");
-            let curr = targetMsg;
-            for (let i = 0; i < parts.length - 1; i++) curr = curr[parts[i]] ??= {};
-            curr[parts[parts.length - 1]] = v;
-          }
-        }
-        env.game.socket.emit(`module.${MODULE_ID}`, {
-          kind: "ep-response",
-          requestId: msg.requestId,
-          targetUserId: msg.senderId,
-          result: { ok: true },
-        });
-      }
-    });
 
     env.Roll.queueResult(15);
-    const rerollRes = await handlePowerAdvantageReroll(powerMsg);
+    const rerollBtn = new MockElement("button", { "data-ood-ep-action": "power-reroll" });
+    const rerollRes = await handlePowerAdvantageReroll(powerMsg, rerollBtn);
     assert.equal(rerollRes.ok, true);
     assert.equal(rerollRes.total, 10, "15 + (-5) = 10");
-    assert.equal(flagRelayCount, 1);
-    assert.equal(powerMsg.getFlag(MODULE_ID, EP_FLAGS.CHAT_CARD).used, true);
+    assert.equal(rerollBtn.disabled, false, "Button must stay enabled after reroll");
 
     // 3. COMPOSE_IRONY_FROM_BI disables button during execution
     const biMsg = await env.ChatMessage.create({
@@ -1373,7 +1381,7 @@ test("Epic Poetry Lv 6 regression: isWeaponOrUnarmedAttack spell+attackMode, Pow
     };
     await ironyBtn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
     assert.equal(disabledDuringCall, true, "Button must be disabled during composeEpicVerse execution");
-    assert.equal(ironyBtn.disabled, true);
+    assert.equal(ironyBtn.disabled, false, "Button must re-enable after execution");
 
     // 4. PRE_HP_CACHE does not retain non-Protection actors
     const nonProtActor = env.addActor(makeAlly({ id: "regNoProt0000001", hp: 10, maxHp: 20 }));
@@ -1551,7 +1559,7 @@ test("Epic Poetry second-audit regression: single BI Irony button, valid picker 
     assert.equal(noDialogRes.ok, true, "Unavailable DialogV2.confirm must fall back to normal 1-BI cost");
     assert.equal(noDialogRes.within5Ft, false);
 
-    // 6. Reaction Prompt compose-verse persists used=true and disables button on re-render
+    // 6. Reaction Prompt compose-verse stays reusable after clicking (native Foundry behavior)
     env.game.user.targets.add({ actor: foe });
     const promptMsg = await env.ChatMessage.create({
       content: `<button type="button" data-ood-ep-action="compose-verse" data-kind="comedy">Compose</button>`,
@@ -1571,19 +1579,19 @@ test("Epic Poetry second-audit regression: single BI Irony button, valid picker 
     cardRoot.appendChild(composeBtn);
     onEpicVersesRenderChatMessageHTML(promptMsg, cardRoot);
     await composeBtn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
-    assert.equal(promptMsg.flags[MODULE_ID][EP_FLAGS.CHAT_CARD].used, true);
+    assert.equal(composeBtn.disabled, false, "Reaction Prompt button must stay enabled after click");
 
     const reloadedRoot = new MockElement("div");
     const reloadedBtn = new MockElement("button", { "data-ood-ep-action": "compose-verse" });
     reloadedRoot.appendChild(reloadedBtn);
     onEpicVersesRenderChatMessageHTML(promptMsg, reloadedRoot);
-    assert.equal(reloadedBtn.disabled, true, "Used Reaction Prompt button must stay disabled after reload");
+    assert.equal(reloadedBtn.disabled, false, "Reaction Prompt button must stay enabled after reload");
   } finally {
     env.cleanup();
   }
 });
 
-test("Epic Poetry review round 3: Tragedy heals downed ally over stale enemy target, shorthand d8 normalizes to 1d8, and Lv 3-5 rollFormula triggers Irony", async () => {
+test("Epic Poetry review round 3: Tragedy posts reusable healing Apply button, shorthand d8 normalizes to 1d8, and Lv 3-5 rollFormula triggers Irony", async () => {
   const env = createFoundryEnvironment({ isGM: false });
   try {
     registerEpicPoetrySocket();
@@ -1611,7 +1619,7 @@ test("Epic Poetry review round 3: Tragedy heals downed ally over stale enemy tar
     // 1. Shorthand "d8" normalizes cleanly to "1d8"
     assert.equal(getBardInspirationDie(bard), "1d8");
 
-    // 2. Tragedy triggered while enemy is still targeted must heal downedAlly, NOT enemy
+    // 2. Tragedy posts reusable healing Apply button (never auto-heals a stale targeted enemy)
     env.game.user.targets.add({ actor: enemy });
     const res = await composeEpicVerse({
       bardActor: bard,
@@ -1621,8 +1629,15 @@ test("Epic Poetry review round 3: Tragedy heals downed ally over stale enemy tar
       healRollTotal: 6,
     });
     assert.equal(res.ok, true);
-    assert.equal(downedAlly.system.attributes.hp.value, 6, "Downed ally must be healed by Tragedy");
     assert.equal(enemy.system.attributes.hp.value, 40, "Stale targeted enemy must NOT be healed by Tragedy");
+    env.canvas.tokens.controlled = [{ actor: downedAlly }];
+    const root = new MockElement("div");
+    const applyBtn = new MockElement("button", { "data-ood-ep-action": "apply-verse-effect" });
+    root.appendChild(applyBtn);
+    onEpicVersesRenderChatMessageHTML(res.message, root);
+    await applyBtn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
+    assert.equal(downedAlly.system.attributes.hp.value, 6, "Downed ally must be healed when clicking Apply");
+    assert.equal(applyBtn.disabled, false);
 
     // 3. Level 3-5 native Bardic Inspiration UtilityActivity rollFormula triggers whispered Irony prompt
     const beforeCount = env.messages.length;
@@ -1640,7 +1655,7 @@ test("Epic Poetry review round 3: Tragedy heals downed ally over stale enemy tar
   }
 });
 
-test("Epic Poetry final 4-agent sweep (Lv 3): TokenDocument unwrap+elevation, downed/self Tragedy guard, 0-BI unknown-range prompt, hidden token suppression, Tragedy messageConfig.create=false, and midi-qol system.changes", async () => {
+test("Epic Poetry final 4-agent sweep (Lv 3): TokenDocument unwrap+elevation, downed Bard guard, 0-BI unknown-range prompt, hidden token suppression, Tragedy messageConfig.create=false, and midi-qol system.changes", async () => {
   const env = createFoundryEnvironment({ isGM: true });
   try {
     registerEpicPoetrySocket();
@@ -1676,23 +1691,15 @@ test("Epic Poetry final 4-agent sweep (Lv 3): TokenDocument unwrap+elevation, do
     assert.equal(seenPoints[0].x, 50, "TokenDocument must unwrap .object center");
     assert.equal(seenPoints[1].elevation, 60, "Elevation must be included in measurePath waypoints");
 
-    // A1-2: Downed 0-HP Bard cannot trigger or self-target Tragedy
+    // A1-2: Downed 0-HP Bard cannot trigger Tragedy
     bard.system.attributes.hp.value = 0;
     const selfPrompts = await triggerTragedyPromptForActor(bard);
     assert.equal(selfPrompts.length, 0, "0-HP Bard must never receive a self-Tragedy prompt");
-    const downedRes = await composeEpicVerse({ bardActor: bard, kind: "tragedy", targets: [ally], triggerWithin5Ft: true });
+    const downedRes = await composeEpicVerse({ bardActor: bard, kind: "tragedy", triggerWithin5Ft: true });
     assert.equal(downedRes.ok, false);
     assert.equal(downedRes.reason, "incapacitated");
 
-    // Restore Bard HP; self-target and hostile enemy targets must still be rejected for Tragedy (A1-2 & A1-3)
     bard.system.attributes.hp.value = 40;
-    const selfTargetRes = await composeEpicVerse({ bardActor: bard, kind: "tragedy", targets: [bard], triggerWithin5Ft: true });
-    assert.equal(selfTargetRes.ok, false);
-    assert.equal(selfTargetRes.reason, "invalid-target");
-
-    const enemyTragedyRes = await composeEpicVerse({ bardActor: bard, kind: "tragedy", targets: [foe], triggerWithin5Ft: true });
-    assert.equal(enemyTragedyRes.ok, false);
-    assert.equal(enemyTragedyRes.reason, "invalid-target");
 
     // A1-4: 0 BI + unmeasured range (within5Ft === null) still posts reaction prompt
     const biItem = bard.items.get("itmBI00000000001");
@@ -1718,7 +1725,7 @@ test("Epic Poetry final 4-agent sweep (Lv 3): TokenDocument unwrap+elevation, do
     biItem.system.uses.spent = 0;
     biItem.system.uses.value = 4;
     const tragedyAct = bard.items.get("itmEpicVerses001").system.activities.get("actTragedy000001");
-    const uCfg = { targets: [ally], triggerWithin5Ft: true };
+    const uCfg = { triggerWithin5Ft: true };
     const mCfg = { create: true };
     assert.equal(onEpicVersesPreUseActivity(tragedyAct, uCfg, {}, mCfg), undefined);
     assert.equal(uCfg.subsequentActions, false);
@@ -1727,8 +1734,14 @@ test("Epic Poetry final 4-agent sweep (Lv 3): TokenDocument unwrap+elevation, do
     // A1-7: midi-qol active puts disadvantage.all into Foundry v14 system.changes (not effect.flags)
     foePlaceable.document.elevation = 0;
     env.game.modules.set("midi-qol", { id: "midi-qol", active: true });
-    const midiRes = await composeEpicVerse({ bardActor: bard, kind: "comedy", targets: [foe], triggerWithin5Ft: true });
+    const midiRes = await composeEpicVerse({ bardActor: bard, kind: "comedy", triggerWithin5Ft: true });
     assert.equal(midiRes.ok, true);
+    env.canvas.tokens.controlled = [{ actor: foe }];
+    const midiRoot = new MockElement("div");
+    const midiBtn = new MockElement("button", { "data-ood-ep-action": "apply-verse-effect" });
+    midiRoot.appendChild(midiBtn);
+    onEpicVersesRenderChatMessageHTML(midiRes.message, midiRoot);
+    await midiBtn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
     const comedyEff = Array.from(foe.effects.values()).find((e) => e.flags?.[MODULE_ID]?.[EP_FLAGS.ONE_SHOT_EFFECT]?.kind === "comedy");
     assert.ok(comedyEff);
     assert.equal(comedyEff.flags["midi-qol"], undefined, "midi-qol must not be written to effect.flags");
@@ -1926,41 +1939,17 @@ test("Final sweep regressions: picker locked-tier guard, preUseActivity target c
     assert.deepEqual(overridePick, { verseKey: "spellheart", damageType: null });
     await env.game.settings.set(MODULE_ID, EP_SETTINGS.ENFORCE_VERSE_THRESHOLDS, true);
 
-    // 2. onEpicVersesPreUseActivity validates target count, 30-ft range, and Tragedy ally validity
+    // 2. onEpicVersesPreUseActivity trusts players/GMs and does not hard-block on targets or 30-ft range
     const evItem = bard.items.get("itmEpicVerses001");
     const comedyAct = evItem.system.activities.get("actComedy0000001");
     const ironyAct = evItem.system.activities.get("actIrony00000001");
     const tragedyAct = evItem.system.activities.get("actTragedy000001");
 
-    // Comedy with 3 targets when CHA mod = 2 -> blocked in preUseActivity
-    assert.equal(
-      onEpicVersesPreUseActivity(comedyAct, { targets: [ally1, ally2, foe] }),
-      false,
-      "preUseActivity must block Comedy exceeding max(1, CHA mod) targets"
-    );
-    // Comedy with out-of-range target (40 ft > 30 ft) -> blocked in preUseActivity
-    assert.equal(
-      onEpicVersesPreUseActivity(comedyAct, { targets: [ally3] }),
-      false,
-      "preUseActivity must block Comedy target beyond 30 ft"
-    );
-    // Irony with 2 targets -> blocked in preUseActivity
-    assert.equal(
-      onEpicVersesPreUseActivity(ironyAct, { targets: [ally1, ally2] }),
-      false,
-      "preUseActivity must block Irony with more than 1 target"
-    );
-    // Tragedy targeting hostile NPC or self -> blocked in preUseActivity
-    assert.equal(
-      onEpicVersesPreUseActivity(tragedyAct, { targets: [foe] }),
-      false,
-      "preUseActivity must block Tragedy targeting hostile creature"
-    );
-    assert.equal(
-      onEpicVersesPreUseActivity(tragedyAct, { targets: [bard] }),
-      false,
-      "preUseActivity must block Tragedy targeting the Bard themselves"
-    );
+    assert.equal(onEpicVersesPreUseActivity(comedyAct, { targets: [ally1, ally2, foe] }), undefined);
+    assert.equal(onEpicVersesPreUseActivity(comedyAct, { targets: [ally3] }), undefined);
+    assert.equal(onEpicVersesPreUseActivity(ironyAct, { targets: [ally1, ally2] }), undefined);
+    assert.equal(onEpicVersesPreUseActivity(tragedyAct, { targets: [foe] }), undefined);
+    assert.equal(onEpicVersesPreUseActivity(tragedyAct, { targets: [bard] }), undefined);
 
     // 3. Flat dot-notation HP update triggers Tragedy and Protection hooks
     env.messages.length = 0;

@@ -58,6 +58,7 @@
       "FeatureAlreadyFull": "{feature} already has all uses available.",
       "RecoveryAlreadyCompleted": "1-minute recovery has already been completed.",
       "RecoveryCompleted": "{steed} recovered to {hp} HP and is no longer Unconscious.",
+      "RestoreInitialApplied": "{steed} is now at 1 HP and Unconscious.",
       "SubjugationAssignNotOwned": "You do not have Owner permission on {name}. Ask your GM to grant you Owner permission to assign it as your Tamed Steed."
     },
     "Chat": {
@@ -70,8 +71,8 @@
       "BondedSteedTempHP": "{steed} gains {temp} Temporary Hit Points after {rider}'s Long Rest.",
       "RestoreSteedTitle": "Restoring Your Tamed Steed",
       "RestoreSteedTriggered": "{steed} drops to 1 HP instead of 0 HP and gains the Unconscious condition. After 1 minute, it recovers to {halfHp} HP.",
+      "ApplyRestoreInitial": "Set 1 HP & Unconscious",
       "CompleteRecovery": "Complete 1-Minute Recovery ({halfHp} HP)",
-      "RecoveryDone": "1-Minute Recovery Complete ({hp} HP)",
       "KnightOfTheSaddleTitle": "Knight of the Saddle",
       "KnightOfTheSaddleRegain": "{rider} rolled Initiative while mounted and regained 1 expended use of Mounted Techniques.",
       "MasteryTitle": "Dragon Knight Mastery",
@@ -259,7 +260,10 @@
     "Blessing": {
       "Title": "Blessing of Foresight",
       "Prompt": "You cast {spell} using a spell slot. Grant {temp} Temporary Hit Points to {target}?",
+      "CardBody": "You cast {spell} using a spell slot. Choose a visible creature to gain {temp} Temporary Hit Points.",
       "Apply": "Grant {temp} Temp HP to {target}",
+      "ApplyTempHpBtn": "Apply +{temp} Temp HP",
+      "SelectTokenToApply": "Select or target a token you own to apply Temporary Hit Points.",
       "AppliedChat": "{target} gains {temp} Temporary Hit Points.",
       "ManualApplyChat": "{target} can gain {temp} Temporary Hit Points (apply via their owner or GM).",
       "WhisperFallback": "You may grant {temp} Temporary Hit Points to {target} (or any visible creature)."
@@ -285,6 +289,7 @@
       "EndPromptBody": "Your Prophetic Trance ends unless you choose to gain 1 level of Exhaustion.",
       "EndButton": "End Prophetic Trance",
       "ExhaustionButton": "Gain 1 Level of Exhaustion",
+      "EndedChat": "{actor}'s Prophetic Trance ended.",
       "ExhaustionChat": "{actor} gained 1 level of Exhaustion (now Exhaustion {exhaustion}) to continue Prophetic Trance."
     }
   }

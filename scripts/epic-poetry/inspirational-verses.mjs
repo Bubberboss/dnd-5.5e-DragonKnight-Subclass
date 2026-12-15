@@ -31,13 +31,11 @@ import {
   promptOwnerChoice,
   registerSocketDialogHandler,
   removeEffectsFromActor,
-  updateChatCardFlag,
 } from "./socket.mjs";
 
 const REGISTERED_HOOKS = new WeakSet();
 const PRE_HP_CACHE = new Map();
 const IN_FLIGHT_PROTECTION = new Set();
-const USED_POWER_REROLL_MESSAGES = new Set();
 
 const CHAT_ACTIONS = Object.freeze({
   ROLL_EXPEND_BI: "roll-expend-bi",
@@ -944,79 +942,63 @@ export async function onPowerRollAttack(rolls, data = {}) {
 }
 
 /**
- * Execute the 1-time Power Advantage lower-d20 reroll from a chat card button.
+ * Execute the Power Advantage lower-d20 reroll from a chat card button.
+ * Reusable like native Foundry dnd5e chat buttons (never permanently disables).
  * @param {any} message
  * @param {HTMLButtonElement | null} [button]
  * @returns {Promise<{ ok: boolean, reason?: string, oldRoll?: number, newRoll?: number, total?: number, message?: any }>}
  */
 export async function handlePowerAdvantageReroll(message, button = null) {
   const cardFlags = readFlag(message, EP_FLAGS.CHAT_CARD) ?? {};
-  const msgKey = message?.uuid ?? message?.id ?? null;
-
-  if (cardFlags.used === true || (msgKey && USED_POWER_REROLL_MESSAGES.has(msgKey))) {
-    return { ok: false, reason: "already-used" };
-  }
 
   const targetActor = resolveUuidSync(cardFlags.targetActorUuid);
   if (targetActor && targetActor.isOwner === false && !globalThis.game?.user?.isGM) {
     return { ok: false, reason: "not-owner" };
   }
 
-  if (msgKey) USED_POWER_REROLL_MESSAGES.add(msgKey);
   if (button) button.disabled = true;
+  try {
+    const { total: newRoll } = await evaluateDiceFormula("1d20");
+    const oldLowerDie = Number(cardFlags.oldLowerDie ?? 1);
+    const oldHigherDie = Number(cardFlags.oldHigherDie ?? oldLowerDie);
+    const modifierDelta = Number(cardFlags.modifierDelta ?? 0);
+    const newTotal = Math.max(oldHigherDie, newRoll) + modifierDelta;
 
-  const { total: newRoll } = await evaluateDiceFormula("1d20");
-  const oldLowerDie = Number(cardFlags.oldLowerDie ?? 1);
-  const oldHigherDie = Number(cardFlags.oldHigherDie ?? oldLowerDie);
-  const modifierDelta = Number(cardFlags.modifierDelta ?? 0);
-  const newTotal = Math.max(oldHigherDie, newRoll) + modifierDelta;
+    const bodyText = epLocalize("OOD_EP.Chat.PowerRerolled", {
+      target: targetActor?.name ?? "",
+      oldRoll: oldLowerDie,
+      newRoll,
+      total: newTotal,
+    });
 
-  if (message) {
-    const flagUpdate = {
-      [`flags.${MODULE_ID}.${EP_FLAGS.CHAT_CARD}.used`]: true,
-    };
-    if (message.isOwner !== false && typeof message.update === "function") {
-      await message.update(flagUpdate);
-    } else if (message.isOwner === false && (message.id ?? message._id)) {
-      await updateChatCardFlag({
-        messageId: message.id ?? message._id,
-        updates: flagUpdate,
-      });
-    }
-  }
-
-  const bodyText = epLocalize("OOD_EP.Chat.PowerRerolled", {
-    target: targetActor?.name ?? "",
-    oldRoll: oldLowerDie,
-    newRoll,
-    total: newTotal,
-  });
-
-  const resultMessage = await createChatMessage({
-    actor: targetActor,
-    content: buildChatCardHtml({
-      title: epLocalize("OOD_EP.Verses.power.Label"),
-      icon: "fa-solid fa-dice-d20",
-      bodyHtml: `<p>${escapeHtml(bodyText)}</p>`,
-    }),
-    flags: {
-      [EP_FLAGS.CHAT_CARD]: {
-        type: "power-reroll-result",
-        targetActorUuid: targetActor?.uuid ?? cardFlags.targetActorUuid ?? null,
-        oldRoll: oldLowerDie,
-        newRoll,
-        total: newTotal,
+    const resultMessage = await createChatMessage({
+      actor: targetActor,
+      content: buildChatCardHtml({
+        title: epLocalize("OOD_EP.Verses.power.Label"),
+        icon: "fa-solid fa-dice-d20",
+        bodyHtml: `<p>${escapeHtml(bodyText)}</p>`,
+      }),
+      flags: {
+        [EP_FLAGS.CHAT_CARD]: {
+          type: "power-reroll-result",
+          targetActorUuid: targetActor?.uuid ?? cardFlags.targetActorUuid ?? null,
+          oldRoll: oldLowerDie,
+          newRoll,
+          total: newTotal,
+        },
       },
-    },
-  });
+    });
 
-  return {
-    ok: true,
-    oldRoll: oldLowerDie,
-    newRoll,
-    total: newTotal,
-    message: resultMessage,
-  };
+    return {
+      ok: true,
+      oldRoll: oldLowerDie,
+      newRoll,
+      total: newTotal,
+      message: resultMessage,
+    };
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 /**
@@ -1324,55 +1306,42 @@ export async function onInspirationalPostUseActivity(activity, usageConfig, resu
     return { ok: false, reason: "cancelled" };
   }
 
-  if (!targetActor) {
-    const verseDef = INSPIRATIONAL_VERSES.find((v) => v.key === picked.verseKey);
-    const verseLabel = verseDef ? epLocalize(verseDef.labelKey) : picked.verseKey;
-    const summary = verseDef ? epLocalize(verseDef.summaryKey) : "";
-    const detailLines = [`<p>${escapeHtml(summary)}</p>`];
-    if (picked.verseKey === "vigor") {
-      const chosenDmg = picked.damageType || EP_DAMAGE_TYPES[0];
-      const tempHp = Math.floor(getBardLevel(bardActor) / 2);
-      detailLines.push(
-        `<p><em>${escapeHtml(epLocalize("OOD_EP.Picker.DamageTypeLabel"))}: ${escapeHtml(chosenDmg)}${tempHp > 0 ? ` (+${tempHp} Temp HP)` : ""}</em></p>`,
-      );
-    }
-    const applyLabel = epLocalize("OOD_EP.Chat.ApplyEffectBtn");
-    const message = await createChatMessage({
-      actor: bardActor,
-      content: buildChatCardHtml({
-        title: epLocalize("OOD_EP.Chat.InspiredCardTitle", { verse: verseLabel }),
-        bodyHtml: detailLines.join("\n"),
-        actionsHtml: `<button type="button" class="ood-ep-chat-btn" data-ood-ep-action="${CHAT_ACTIONS.APPLY_VERSE}"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> ${escapeHtml(applyLabel)}</button>`,
-      }),
-      flags: {
-        [EP_FLAGS.CHAT_CARD]: {
-          type: "inspirational-verse-pending",
-          bardUuid: bardActor.uuid ?? null,
-          verseKey: picked.verseKey,
-          damageType: picked.damageType ?? null,
-          dieFormula: getBardInspirationDie(bardActor),
-        },
+  const verseDef = INSPIRATIONAL_VERSES.find((v) => v.key === picked.verseKey);
+  const verseLabel = verseDef ? epLocalize(verseDef.labelKey) : picked.verseKey;
+  const summary = verseDef ? epLocalize(verseDef.summaryKey) : "";
+  const detailLines = [`<p>${escapeHtml(summary)}</p>`];
+  if (picked.verseKey === "vigor") {
+    const chosenDmg = picked.damageType || EP_DAMAGE_TYPES[0];
+    const tempHp = Math.floor(getBardLevel(bardActor) / 2);
+    detailLines.push(
+      `<p><em>${escapeHtml(epLocalize("OOD_EP.Picker.DamageTypeLabel"))}: ${escapeHtml(chosenDmg)}${tempHp > 0 ? ` (+${tempHp} Temp HP)` : ""}</em></p>`,
+    );
+  }
+  const applyLabel = epLocalize("OOD_EP.Chat.ApplyEffectBtn");
+  const message = await createChatMessage({
+    actor: bardActor,
+    content: buildChatCardHtml({
+      title: epLocalize("OOD_EP.Chat.InspiredCardTitle", { verse: verseLabel }),
+      bodyHtml: detailLines.join("\n"),
+      actionsHtml: `<button type="button" class="ood-ep-chat-btn" data-ood-ep-action="${CHAT_ACTIONS.APPLY_VERSE}"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> ${escapeHtml(applyLabel)}</button>`,
+    }),
+    flags: {
+      [EP_FLAGS.CHAT_CARD]: {
+        type: "inspirational-verse-pending",
+        bardUuid: bardActor.uuid ?? null,
+        verseKey: picked.verseKey,
+        damageType: picked.damageType ?? null,
+        dieFormula: getBardInspirationDie(bardActor),
       },
-    });
-    return {
-      ok: true,
-      pendingApply: true,
-      verseKey: picked.verseKey,
-      damageType: picked.damageType ?? null,
-      message,
-    };
-  }
-
-  const applyRes = await applyInspirationalVerse({
-    bardActor,
-    targetActor,
-    verseKey: picked.verseKey,
-    damageType: picked.damageType,
+    },
   });
-  if (!applyRes?.ok) {
-    await refundBardicInspirationConsumption(activity, usageConfig, results, bardActor);
-  }
-  return applyRes;
+  return {
+    ok: true,
+    pendingApply: true,
+    verseKey: picked.verseKey,
+    damageType: picked.damageType ?? null,
+    message,
+  };
 }
 
 export function onProtectionPreUpdateActor(actor, changes) {
@@ -1422,30 +1391,12 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
       continue;
     }
 
-    if (cardFlags.used === true) {
-      button.disabled = true;
-    }
-
     if (button.dataset?.oodEpBound === "true") continue;
     if (button.dataset) button.dataset.oodEpBound = "true";
-
-    const persistCardUsed = async () => {
-      if (!message) return;
-      const flagUpdate = { [`flags.${MODULE_ID}.${EP_FLAGS.CHAT_CARD}.used`]: true };
-      if (message.isOwner !== false && typeof message.update === "function") {
-        await message.update(flagUpdate);
-      } else if (message.id ?? message._id) {
-        await updateChatCardFlag({ messageId: message.id ?? message._id, updates: flagUpdate });
-      }
-    };
 
     button.addEventListener("click", async (event) => {
       event?.preventDefault?.();
       event?.stopPropagation?.();
-      if (readFlag(message, EP_FLAGS.CHAT_CARD)?.used === true) {
-        button.disabled = true;
-        return;
-      }
       if (action === CHAT_ACTIONS.APPLY_VERSE) {
         const bard = resolveUuidSync(cardFlags.bardUuid);
         if (!bard) return;
@@ -1455,13 +1406,18 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
           globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.SelectTokenToApply"));
           return;
         }
-        for (const target of allowed) {
-          await applyInspirationalVerse({
-            bardActor: bard,
-            targetActor: target,
-            verseKey: cardFlags.verseKey,
-            damageType: cardFlags.damageType ?? null,
-          });
+        button.disabled = true;
+        try {
+          for (const target of allowed) {
+            await applyInspirationalVerse({
+              bardActor: bard,
+              targetActor: target,
+              verseKey: cardFlags.verseKey,
+              damageType: cardFlags.damageType ?? null,
+            });
+          }
+        } finally {
+          button.disabled = false;
         }
         return;
       }
@@ -1469,9 +1425,11 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
         const target = resolveUuidSync(cardFlags.targetActorUuid);
         if (!target || (target.isOwner === false && !globalThis.game?.user?.isGM)) return;
         button.disabled = true;
-        const res = await rollAndExpendBardicInspiration(target);
-        if (!res?.ok) button.disabled = false;
-        else await persistCardUsed();
+        try {
+          await rollAndExpendBardicInspiration(target);
+        } finally {
+          button.disabled = false;
+        }
       } else if (action === CHAT_ACTIONS.POWER_REROLL) {
         await handlePowerAdvantageReroll(message, button);
       } else if (action === CHAT_ACTIONS.COMPOSE_IRONY_FROM_BI) {
@@ -1479,11 +1437,10 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
         if (!bard || (bard.isOwner === false && !globalThis.game?.user?.isGM)) return;
         const ally = resolveUuidSync(cardFlags.targetActorUuid);
         button.disabled = true;
-        let res = null;
         try {
           const apiCompose = globalThis.game?.modules?.get?.(MODULE_ID)?.api?.composeEpicVerse;
           if (typeof apiCompose === "function") {
-            res = await apiCompose({
+            await apiCompose({
               bardActor: bard,
               kind: "irony",
               triggerActor: ally,
@@ -1491,16 +1448,15 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
             });
           } else {
             const mod = await import("./epic-verses.mjs").catch(() => null);
-            res = await mod?.composeEpicVerse?.({
+            await mod?.composeEpicVerse?.({
               bardActor: bard,
               kind: "irony",
               triggerActor: ally,
               penalty: cardFlags.biRollTotal,
             });
           }
-          if (res?.ok) await persistCardUsed();
         } finally {
-          if (!res?.ok) button.disabled = false;
+          button.disabled = false;
         }
       }
     });

@@ -27,7 +27,6 @@ import {
   applyEffectToActor,
   grantTempHpOrHeal,
   removeEffectsFromActor,
-  updateChatCardFlag,
 } from "./socket.mjs";
 import {
   incrementVerseCount,
@@ -345,16 +344,6 @@ export function isWithinArmoredPoetRange(bardActor, triggerTokenOrActor) {
   const distance = measureDistanceBetweenTokens(bardToken, triggerToken);
   if (!Number.isFinite(distance)) return null;
   return distance <= ARMORED_POET_RANGE_FT;
-}
-
-function isWithinRangeFeet(actorA, tokenOrActorB, maxFeet) {
-  const tokenA = resolveSceneToken(actorA);
-  const tokenB = resolveSceneToken(tokenOrActorB);
-  if (!tokenA || !tokenB) return null;
-
-  const distance = measureDistanceBetweenTokens(tokenA, tokenB);
-  if (!Number.isFinite(distance)) return null;
-  return distance <= maxFeet;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -884,97 +873,22 @@ async function createVerseOutcomeMessage(bardActor, bodyText, cardFlags = {}, ac
 
 /**
  * Execute an Epic Verses reaction (*Comedy*, *Excellence*, *Irony*, or *Tragedy*):
- * checks Armored Poet 5 ft. BI waiver, validates targets & range, applies the
- * Foundry v14 Active Effect or Tragedy healing via `socket.mjs`, deducts 1 BI
- * use when applicable, increments the Bard's Verse count, and prompts Chronicle.
+ * checks Armored Poet 5 ft. BI waiver, resolves Irony penalty or Tragedy heal roll,
+ * deducts 1 BI use when applicable, increments the Bard's Verse count, prompts Chronicle,
+ * and posts a chat card with a reusable Apply button (matching native Foundry dnd5e).
  * @param {{
  *   bardActor: any,
  *   kind: "comedy" | "excellence" | "irony" | "tragedy",
- *   targets?: Array<any>,
  *   triggerActor?: any,
  *   triggerWithin5Ft?: boolean | null,
  *   penalty?: number | null,
  *   healRollTotal?: number | null,
  * }} options
- * @returns {Promise<{ ok: boolean, reason?: string, within5Ft?: boolean, verseNumber?: number, effectIds?: string[], healAmount?: number, penalty?: number }>}
+ * @returns {Promise<{ ok: boolean, reason?: string, within5Ft?: boolean, verseNumber?: number, healAmount?: number, penalty?: number, message?: any }>}
  */
-function resolveAndValidateEpicVerseTargets({
-  bardActor,
-  kind,
-  targets,
-  triggerActor = null,
-} = {}) {
-  let targetEntries;
-  if (kind === "tragedy" && !Array.isArray(targets) && triggerActor) {
-    targetEntries = resolveTargetEntries([triggerActor]);
-  } else {
-    targetEntries = resolveTargetEntries(targets);
-    const tragedyFallbackActor =
-      kind === "tragedy" && !Array.isArray(targets)
-        ? getRecentTrigger("tragedy")?.triggerActor ?? null
-        : null;
-    if (
-      tragedyFallbackActor &&
-      (targetEntries.length === 0 || !targetEntries.some((e) => isFriendlyOrAllyActor(e.actor)))
-    ) {
-      targetEntries = resolveTargetEntries([tragedyFallbackActor]);
-    }
-  }
-
-  if (targetEntries.length === 0) {
-    return { ok: true, targetEntries };
-  }
-
-  if (kind === "comedy" || kind === "excellence") {
-    const maxTargets = Math.max(1, Number(bardActor.system?.abilities?.cha?.mod ?? 0) || 0);
-    if (targetEntries.length > maxTargets) {
-      globalThis.ui?.notifications?.warn?.(
-        epLocalize("OOD_EP.Notifications.TooManyTargets", { max: maxTargets }),
-      );
-      return { ok: false, reason: "too-many-targets", targetEntries };
-    }
-    for (const entry of targetEntries) {
-      const inRange = isWithinRangeFeet(
-        bardActor,
-        entry.token ?? entry.actor,
-        COMEDY_EXCELLENCE_RANGE_FT,
-      );
-      if (inRange === false) {
-        globalThis.ui?.notifications?.warn?.(
-          epLocalize("OOD_EP.Notifications.OutOfRange", {
-            target: entry.actor?.name ?? "",
-            range: COMEDY_EXCELLENCE_RANGE_FT,
-          }),
-        );
-        return { ok: false, reason: "out-of-range", targetEntries };
-      }
-    }
-  } else if (targetEntries.length > 1) {
-    globalThis.ui?.notifications?.warn?.(
-      epLocalize("OOD_EP.Notifications.TooManyTargets", { max: 1 }),
-    );
-    return { ok: false, reason: "too-many-targets", targetEntries };
-  }
-
-  if (kind === "tragedy") {
-    const tragedyTarget = targetEntries[0]?.actor;
-    if (
-      !tragedyTarget ||
-      isSameActor(bardActor, tragedyTarget) ||
-      !isFriendlyOrAllyActor(tragedyTarget)
-    ) {
-      globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
-      return { ok: false, reason: "invalid-target", targetEntries };
-    }
-  }
-
-  return { ok: true, targetEntries };
-}
-
 export async function composeEpicVerse({
   bardActor,
   kind,
-  targets,
   triggerActor = null,
   triggerWithin5Ft = undefined,
   penalty = null,
@@ -990,19 +904,7 @@ export async function composeEpicVerse({
     return { ok: false, reason: "incapacitated" };
   }
 
-  // 1. Resolve targets first so invalid selections never consume BI or verses.
-  const targetValidation = resolveAndValidateEpicVerseTargets({
-    bardActor,
-    kind,
-    targets,
-    triggerActor,
-  });
-  if (!targetValidation.ok) {
-    return { ok: false, reason: targetValidation.reason };
-  }
-  const { targetEntries } = targetValidation;
-
-  // 2. Armored Poet 5 ft. check & BI availability check.
+  // 1. Armored Poet 5 ft. check & BI availability check.
   let within5Ft = typeof triggerWithin5Ft === "boolean" ? triggerWithin5Ft : null;
   const cachedTrigger = triggerActor ?? getRecentTrigger(kind)?.triggerActor ?? null;
   if (within5Ft === null && cachedTrigger) {
@@ -1025,7 +927,7 @@ export async function composeEpicVerse({
     return { ok: false, reason: "no-bi-uses" };
   }
 
-  // 3. Resolve Irony penalty or Tragedy heal amount before applying mutations.
+  // 2. Resolve Irony penalty or Tragedy heal amount before applying mutations.
   let resolvedPenalty = null;
   if (kind === "irony") {
     const candidate = Number(penalty ?? getCachedBiPenalty(bardActor.uuid));
@@ -1050,41 +952,7 @@ export async function composeEpicVerse({
     }
   }
 
-  // 4. Execute mechanical payload via socket.mjs (when targets were selected).
-  const effectIds = [];
-  if (targetEntries.length > 0) {
-    if (kind === "comedy" || kind === "excellence" || kind === "irony") {
-      const effectData = buildOneShotEffectData({
-        kind,
-        bardActor,
-        penalty: resolvedPenalty,
-      });
-      for (const entry of targetEntries) {
-        const res = await applyEffectToActor({
-          targetActorUuid: entry.actor?.uuid,
-          effectData,
-        });
-        if (!res?.ok) {
-          if (effectIds.length === 0) {
-            return { ok: false, reason: res?.reason ?? "effect-failed" };
-          }
-          continue;
-        }
-        if (res.effectId) effectIds.push(res.effectId);
-      }
-    } else if (kind === "tragedy") {
-      const targetActor = targetEntries[0].actor;
-      const healRes = await grantTempHpOrHeal({
-        targetActorUuid: targetActor?.uuid,
-        healAmount: resolvedHeal,
-      });
-      if (!healRes?.ok) {
-        return { ok: false, reason: healRes?.reason ?? "heal-failed" };
-      }
-    }
-  }
-
-  // 5. Deduct BI (unless Armored Poet within 5 ft.) & increment Verse count.
+  // 3. Deduct BI (unless Armored Poet within 5 ft.) & increment Verse count.
   if (!within5Ft && biItem && typeof biItem.update === "function") {
     await biItem.update({ "system.uses.spent": biUses.spent + 1 });
   }
@@ -1096,41 +964,31 @@ export async function composeEpicVerse({
     promptChronicleEntryIfEnabled(bardActor, { verseNumber, verseType: kindLabel }),
   ).catch(() => {});
 
-  // 6. Post chat summary (with an Apply button when composed without pre-selected targets).
-  const hasTargets = targetEntries.length > 0;
-  const targetNames = targetEntries.map((e) => e.actor?.name ?? "").filter(Boolean).join(", ");
+  // 4. Always post chat summary with a reusable Apply button (like native Foundry dnd5e).
   let summaryText = "";
   if (kind === "comedy") {
-    summaryText = epLocalize(
-      hasTargets ? "OOD_EP.Chat.ComedyApplied" : "OOD_EP.Chat.ComedyComposed",
-      { bard: bardActor.name ?? "", target: targetNames },
-    );
+    summaryText = epLocalize("OOD_EP.Chat.ComedyComposed", { bard: bardActor.name ?? "" });
   } else if (kind === "excellence") {
-    summaryText = epLocalize(
-      hasTargets ? "OOD_EP.Chat.ExcellenceApplied" : "OOD_EP.Chat.ExcellenceComposed",
-      { bard: bardActor.name ?? "", target: targetNames },
-    );
+    summaryText = epLocalize("OOD_EP.Chat.ExcellenceComposed", { bard: bardActor.name ?? "" });
   } else if (kind === "irony") {
-    summaryText = epLocalize(
-      hasTargets ? "OOD_EP.Chat.IronyApplied" : "OOD_EP.Chat.IronyComposed",
-      { bard: bardActor.name ?? "", target: targetNames, penalty: resolvedPenalty },
-    );
+    summaryText = epLocalize("OOD_EP.Chat.IronyComposed", {
+      bard: bardActor.name ?? "",
+      penalty: resolvedPenalty,
+    });
   } else {
-    summaryText = epLocalize(
-      hasTargets ? "OOD_EP.Chat.TragedyHealed" : "OOD_EP.Chat.TragedyComposed",
-      { bard: bardActor.name ?? "", target: targetNames, amount: resolvedHeal },
-    );
+    summaryText = epLocalize("OOD_EP.Chat.TragedyComposed", {
+      bard: bardActor.name ?? "",
+      amount: resolvedHeal,
+    });
   }
 
-  const actionsHtml = !hasTargets
-    ? `<button type="button" class="ood-ep-chat-btn" data-ood-ep-action="apply-verse-effect"><i class="fa-solid ${kind === "tragedy" ? "fa-heart" : "fa-sparkles"}" aria-hidden="true"></i> ${escapeHtml(
-        kind === "tragedy"
-          ? epLocalize("OOD_EP.Chat.ApplyHealingBtn", { amount: resolvedHeal })
-          : epLocalize("OOD_EP.Chat.ApplyEffectBtn"),
-      )}</button>`
-    : "";
+  const actionsHtml = `<button type="button" class="ood-ep-chat-btn" data-ood-ep-action="apply-verse-effect"><i class="fa-solid ${kind === "tragedy" ? "fa-heart" : "fa-sparkles"}" aria-hidden="true"></i> ${escapeHtml(
+    kind === "tragedy"
+      ? epLocalize("OOD_EP.Chat.ApplyHealingBtn", { amount: resolvedHeal })
+      : epLocalize("OOD_EP.Chat.ApplyEffectBtn"),
+  )}</button>`;
 
-  await createVerseOutcomeMessage(
+  const message = await createVerseOutcomeMessage(
     bardActor,
     summaryText,
     {
@@ -1149,7 +1007,7 @@ export async function composeEpicVerse({
     ok: true,
     within5Ft,
     verseNumber,
-    effectIds,
+    message,
     ...(resolvedHeal !== null ? { healAmount: resolvedHeal } : {}),
     ...(resolvedPenalty !== null ? { penalty: resolvedPenalty } : {}),
   };
@@ -1161,10 +1019,10 @@ export async function composeEpicVerse({
 
 /**
  * `dnd5e.preUseActivity` guard for Epic Verses activities:
- * blocks when targets/range are invalid or when the triggering creature is NOT
- * within 5 ft. (Armored Poet) and 0 Bardic Inspiration uses remain (deferring
- * unknown sheet clicks to `postUseActivity` when `DialogV2.confirm` is
- * available so 0-BI Armored Poet reactions can still confirm 5-ft. range).
+ * blocks when the triggering creature is NOT within 5 ft. (Armored Poet) and 0
+ * Bardic Inspiration uses remain (deferring unknown sheet clicks to
+ * `postUseActivity` when `DialogV2.confirm` is available so 0-BI Armored Poet
+ * reactions can still confirm 5-ft. range).
  * @param {any} activity
  * @param {any} [usageConfig]
  * @param {any} [_dialogConfig]
@@ -1178,16 +1036,6 @@ export function onEpicVersesPreUseActivity(activity, usageConfig, _dialogConfig,
   const bardActor = resolveActivityActor(activity);
   if (!bardActor || bardActor.isOwner === false) return undefined;
   if (isBardIncapacitatedOrDown(bardActor)) return false;
-
-  const targetValidation = resolveAndValidateEpicVerseTargets({
-    bardActor,
-    kind,
-    targets: usageConfig?.targets,
-    triggerActor: usageConfig?.triggerActor ?? null,
-  });
-  if (!targetValidation.ok) {
-    return false;
-  }
 
   let within5Ft =
     typeof usageConfig?.triggerWithin5Ft === "boolean"
@@ -1714,10 +1562,6 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
   const buttons = root.querySelectorAll('[data-ood-ep-action="compose-verse"]');
 
   for (const button of buttons) {
-    if (cardFlags.used === true) {
-      button.disabled = true;
-    }
-
     if (button.dataset?.oodEpBound === "true") continue;
     if (button.dataset) {
       button.dataset.oodEpBound = "true";
@@ -1726,10 +1570,6 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
     button.addEventListener("click", async (event) => {
       event?.preventDefault?.();
       event?.stopPropagation?.();
-      if (readModuleFlag(message, EP_FLAGS.CHAT_CARD)?.used === true) {
-        button.disabled = true;
-        return;
-      }
 
       const kind = button.dataset?.kind ?? cardFlags.kind;
       const bardUuid = button.dataset?.bardUuid ?? cardFlags.bardUuid;
@@ -1752,27 +1592,15 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
 
       button.disabled = true;
       try {
-        const result = await composeEpicVerse({
+        await composeEpicVerse({
           bardActor,
           kind,
           triggerActor,
           triggerWithin5Ft,
           penalty,
         });
-        if (!result?.ok) {
-          button.disabled = false;
-        } else if (message) {
-          const msgId = message.id ?? message._id;
-          const flagUpdate = { [`flags.${MODULE_ID}.${EP_FLAGS.CHAT_CARD}.used`]: true };
-          if (message.isOwner !== false && typeof message.update === "function") {
-            await message.update(flagUpdate);
-          } else if (msgId) {
-            await updateChatCardFlag({ messageId: msgId, updates: flagUpdate });
-          }
-        }
-      } catch (err) {
+      } finally {
         button.disabled = false;
-        throw err;
       }
     });
   }
@@ -1797,22 +1625,27 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
         return;
       }
 
-      const bardActor = resolveUuidSync(cardFlags.bardUuid);
-      if (kind === "tragedy") {
-        const healAmount = Number(cardFlags.healAmount);
-        if (!Number.isFinite(healAmount) || healAmount <= 0) return;
-        for (const { actor } of allowed) {
-          await grantTempHpOrHeal({ targetActorUuid: actor.uuid, healAmount });
+      button.disabled = true;
+      try {
+        const bardActor = resolveUuidSync(cardFlags.bardUuid);
+        if (kind === "tragedy") {
+          const healAmount = Number(cardFlags.healAmount);
+          if (!Number.isFinite(healAmount) || healAmount <= 0) return;
+          for (const { actor } of allowed) {
+            await grantTempHpOrHeal({ targetActorUuid: actor.uuid, healAmount });
+          }
+        } else {
+          const effectData = buildOneShotEffectData({
+            kind,
+            bardActor,
+            penalty: cardFlags.penalty ?? null,
+          });
+          for (const { actor } of allowed) {
+            await applyEffectToActor({ targetActorUuid: actor.uuid, effectData });
+          }
         }
-      } else {
-        const effectData = buildOneShotEffectData({
-          kind,
-          bardActor,
-          penalty: cardFlags.penalty ?? null,
-        });
-        for (const { actor } of allowed) {
-          await applyEffectToActor({ targetActorUuid: actor.uuid, effectData });
-        }
+      } finally {
+        button.disabled = false;
       }
     });
   }

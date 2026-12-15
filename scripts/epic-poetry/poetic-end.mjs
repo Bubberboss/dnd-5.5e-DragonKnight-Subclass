@@ -540,7 +540,6 @@ export async function executePoeticEnd(bardActor, poeticEndItem = null) {
     globalThis.ui?.notifications?.warn?.(
       epLocalize("OOD_EP.PoeticEnd.CooldownBlocked", { rests: restsRemaining }),
     );
-    return { ok: false, reason: "cooldown", restsRemaining };
   }
 
   const inspiredEntries = getActiveInspiredActorsForBard(bardActor);
@@ -875,7 +874,6 @@ export function onPoeticEndPreUseActivity(activity) {
     globalThis.ui?.notifications?.warn?.(
       epLocalize("OOD_EP.PoeticEnd.CooldownBlocked", { rests: restsRemaining }),
     );
-    return false;
   }
 
   if (getActiveInspiredActorsForBard(bardActor).length === 0) {

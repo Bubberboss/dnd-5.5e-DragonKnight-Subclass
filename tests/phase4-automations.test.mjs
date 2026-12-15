@@ -39,6 +39,7 @@ import {
   onRenderChatMessageHTML,
   handleTrampleAttackAction,
   handleRestoreSteedPostUse,
+  handleApplyRestoreInitialAction,
   handleCompleteRecoveryAction,
   handleSubjugationPostUse,
   handleSubjugationRollAction,
@@ -215,7 +216,7 @@ test("Phase 4 (Non-GM): Bonded Steed Long Rest Temp HP grants Math.max(currentTe
   }
 });
 
-test("Phase 4 (Non-GM): Restoring Your Tamed Steed sets 1 HP + unconscious, and 1-minute recovery heals to floor(maxHp/2) and removes unconscious", async () => {
+test("Phase 4 (Non-GM): Restoring Your Tamed Steed posts reusable chat buttons for 1 HP + unconscious and 1-minute recovery", async () => {
   const env = createFoundryEnvironment({ isGM: false });
   try {
     const rider = env.addActor(makeDragonKnightActor({ level: 3 }));
@@ -231,18 +232,32 @@ test("Phase 4 (Non-GM): Restoring Your Tamed Steed sets 1 HP + unconscious, and 
     const triggerRes = await onPostUseActivity(restoreAct, {}, {});
     assert.equal(triggerRes.ok, true);
     assert.equal(triggerRes.halfHp, 9);
-    assert.equal(warhorse.system.attributes.hp.value, 1);
-    assert.equal(warhorse.statuses.has("unconscious"), true);
+    // Does not auto-mutate steed before clicking the chat button
+    assert.equal(warhorse.system.attributes.hp.value, 0);
+    assert.equal(warhorse.statuses.has("unconscious"), false);
     assert.ok(triggerRes.message);
+    assert.ok(triggerRes.message.content.includes(CHAT_ACTIONS.APPLY_RESTORE_INITIAL));
+    assert.ok(triggerRes.message.content.includes(CHAT_ACTIONS.COMPLETE_RECOVERY));
 
-    // Simulate clicking the 1-minute recovery button via renderChatMessageHTML
+    // Render chat card and click Set 1 HP & Unconscious button
     const cardDom = new MockElement("div");
+    const initBtn = new MockElement("button", {
+      "data-ood-dk-action": CHAT_ACTIONS.APPLY_RESTORE_INITIAL,
+    });
     const btn = new MockElement("button", {
       "data-ood-dk-action": CHAT_ACTIONS.COMPLETE_RECOVERY,
     });
+    cardDom.appendChild(initBtn);
     cardDom.appendChild(btn);
     onRenderChatMessageHTML(triggerRes.message, cardDom);
+    assert.equal(initBtn.disabled, false);
     assert.equal(btn.disabled, false);
+
+    const initRes = await handleApplyRestoreInitialAction(triggerRes.message, initBtn);
+    assert.equal(initRes.ok, true);
+    assert.equal(warhorse.system.attributes.hp.value, 1);
+    assert.equal(warhorse.statuses.has("unconscious"), true);
+    assert.equal(initBtn.disabled, false, "Button must stay enabled after click (native Foundry behavior)");
 
     // Complete recovery
     const recRes = await handleCompleteRecoveryAction(triggerRes.message, btn);
@@ -250,22 +265,13 @@ test("Phase 4 (Non-GM): Restoring Your Tamed Steed sets 1 HP + unconscious, and 
     assert.equal(recRes.hp, 9);
     assert.equal(warhorse.system.attributes.hp.value, 9);
     assert.equal(warhorse.statuses.has("unconscious"), false);
-    assert.equal(btn.disabled, true);
-    assert.equal(triggerRes.message.getFlag(MODULE_ID, FLAGS.RECOVERY_COMPLETED), true);
+    assert.equal(btn.disabled, false, "Recovery button must stay enabled after click");
 
-    // Re-clicking is guarded cleanly (idempotent)
+    // Re-clicking remains allowed (no permanent lockout)
     const secondClick = await handleCompleteRecoveryAction(triggerRes.message, btn);
-    assert.equal(secondClick.ok, false);
-    assert.equal(secondClick.reason, "already-completed");
-
-    // Reloading chat card restores disabled state automatically
-    const reloadedDom = new MockElement("div");
-    const reloadedBtn = new MockElement("button", {
-      "data-ood-dk-action": CHAT_ACTIONS.COMPLETE_RECOVERY,
-    });
-    reloadedDom.appendChild(reloadedBtn);
-    onRenderChatMessageHTML(triggerRes.message, reloadedDom);
-    assert.equal(reloadedBtn.disabled, true);
+    assert.equal(secondClick.ok, true);
+    assert.equal(secondClick.hp, 9);
+    assert.equal(btn.disabled, false);
   } finally {
     env.cleanup();
   }
@@ -923,7 +929,7 @@ test("Phase 4 regression (RT-10): Subjugation floors fractional CR DC to integer
   }
 });
 
-test("Phase 4 regression (RT-11): Recovery handles maxHp=1, effectiveMax, double-click race, atomic flag update, and GM-authored card clicked by Player", async () => {
+test("Phase 4 regression (RT-11): Recovery handles maxHp=1, effectiveMax, concurrent double-click guard, and GM-authored card clicked by Player", async () => {
   const env = createFoundryEnvironment({ isGM: false });
   try {
     const rider = env.addActor(makeDragonKnightActor({ id: "rt11Rider0000001", level: 3 }));
@@ -948,13 +954,7 @@ test("Phase 4 regression (RT-11): Recovery handles maxHp=1, effectiveMax, double
     const weakPost = await handleRestoreSteedPostUse(rider);
     assert.equal(weakPost.halfHp, 5);
 
-    // 3. Double-click race guard + single atomic message.update call
-    let msgUpdateCount = 0;
-    const origMsgUpdate = weakPost.message.update.bind(weakPost.message);
-    weakPost.message.update = async (changes) => {
-      msgUpdateCount++;
-      return origMsgUpdate(changes);
-    };
+    // 3. Concurrent double-click race guard disables only while in-flight, then re-enables
     const origSteedUpdate = weakenedSteed.update.bind(weakenedSteed);
     let releaseSteedUpdate;
     weakenedSteed.update = async (changes) => {
@@ -975,7 +975,7 @@ test("Phase 4 regression (RT-11): Recovery handles maxHp=1, effectiveMax, double
     const firstClickRes = await firstClickP;
     assert.equal(firstClickRes.ok, true);
     assert.equal(firstClickRes.hp, 5);
-    assert.equal(msgUpdateCount, 1, "Flag persistence must use a single atomic message.update()");
+    assert.equal(btn.disabled, false, "Button must re-enable after async completion");
 
     // 4. GM-authored card (message.isOwner === false) clicked by Player who owns steed
     const gmCard = await env.ChatMessage.create({
@@ -988,7 +988,6 @@ test("Phase 4 regression (RT-11): Recovery handles maxHp=1, effectiveMax, double
             steedUuid: tinySteed.uuid,
             halfHp: 1,
           },
-          [FLAGS.RECOVERY_COMPLETED]: false,
         },
       },
     });
@@ -997,12 +996,11 @@ test("Phase 4 regression (RT-11): Recovery handles maxHp=1, effectiveMax, double
 
     const gmClickRes = await handleCompleteRecoveryAction(gmCard, gmBtn);
     assert.equal(gmClickRes.ok, true, "Must heal owned steed without throwing PermissionError on GM card");
-    assert.equal(gmBtn.disabled, true);
+    assert.equal(gmBtn.disabled, false);
 
-    // Re-clicking or re-rendering the GM card in the same session stays completed locally
+    // Re-clicking remains allowed (no permanent lockout)
     const gmRetry = await handleCompleteRecoveryAction(gmCard, gmBtn);
-    assert.equal(gmRetry.ok, false);
-    assert.equal(gmRetry.reason, "already-completed");
+    assert.equal(gmRetry.ok, true);
   } finally {
     env.cleanup();
   }
@@ -1078,12 +1076,12 @@ test("Phase 4 regression: Usage Dialog deferral via preActivityConsumption, Rest
     const restoreAct = subdue.system.activities.get("actRestoreSt0001");
     const trampleAct = rider.items.get("itmTrample000001").system.activities.get("actTrample000001");
 
-    // 1. Restoring Your Tamed Steed blocks in preUseActivity when no steed is assigned (or steed is unowned)
-    //    so dnd5e never burns the player's 1/Long Rest charge on a no-op
+    // 1. Restoring Your Tamed Steed blocks in preUseActivity when no steed is assigned,
+    //    but allows posting the chat card even for GM-owned steeds so GM can click Apply
     assert.equal(onPreUseActivity(restoreAct, {}), false, "Must block Restore Steed when no steed is assigned");
     const unownedSteed = env.addActor(makeSteedNpc({ id: "dlgUnownedSteed1", isOwner: false }));
     await rider.setFlag(MODULE_ID, FLAGS.TAMED_STEED_UUID, unownedSteed.uuid);
-    assert.equal(onPreUseActivity(restoreAct, {}), false, "Must block Restore Steed when steed is unowned");
+    assert.equal(onPreUseActivity(restoreAct, {}), undefined, "Allows posting chat card for GM-owned steed");
 
     // Assign a valid owned steed -> Restore Steed is now allowed!
     const ownedSteed = env.addActor(
