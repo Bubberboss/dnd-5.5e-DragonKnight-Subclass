@@ -1,0 +1,21 @@
+{
+  "_id": "PrDoFldSubcls001",
+  "_key": "!folders!PrDoFldSubcls001",
+  "name": "Subclass",
+  "type": "Item",
+  "sorting": "a",
+  "sort": 100000,
+  "folder": null,
+  "color": null,
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

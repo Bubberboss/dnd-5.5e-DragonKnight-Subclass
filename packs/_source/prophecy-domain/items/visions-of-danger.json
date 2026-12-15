@@ -1,0 +1,153 @@
+{
+  "_id": "PrDoFeatVisDng06",
+  "_key": "!items!PrDoFeatVisDng06",
+  "name": "Visions of Danger",
+  "type": "feat",
+  "img": "icons/magic/perception/eye-tendrils-web-purple.webp",
+  "system": {
+    "description": {
+      "value": "<p>You can experience flashes of foresight that reveal to you when your allies will be harmed, allowing you to react with uncanny speed.</p><p><strong><em>Flash of Foresight.</em></strong> When one of your allies takes damage or fails a saving throw, you may use your Reaction to move up to your speed and cast a Divination spell or a spell that restores Hit Points to one creature. The casting time of the spell must be a Reaction, action, or Bonus Action. You may use this feature twice, and you regain any expended uses when you finish a Short or Long Rest.</p><p><strong><em>Augury Master.</em></strong> When you use your Channel Divinity to enter a Prophetic Trance, you gain the following additional options that you can apply using your Reaction when a creature you can see within 60 feet makes a D20 Test:</p><ul><li>The creature rerolls the d20 and uses the lower roll.</li><li>The creature subtracts 1d4 from the result of the D20 Test.</li></ul>",
+      "chat": ""
+    },
+    "identifier": "visions-of-danger",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "242",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Prophecy Domain",
+    "prerequisites": {
+      "level": 6,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "2",
+      "spent": 0,
+      "recovery": [
+        {
+          "period": "sr",
+          "type": "recoverAll"
+        }
+      ]
+    },
+    "activities": {
+      "PrDoActFlshFr001": {
+        "_id": "PrDoActFlshFr001",
+        "type": "utility",
+        "name": "Flash of Foresight",
+        "img": "icons/magic/perception/eye-tendrils-web-purple.webp",
+        "sort": 0,
+        "activation": {
+          "type": "reaction",
+          "value": 1,
+          "override": false,
+          "condition": "When an ally takes damage or fails a saving throw"
+        },
+        "consumption": {
+          "scaling": {
+            "allowed": false
+          },
+          "spellSlot": false,
+          "targets": [
+            {
+              "type": "itemUses",
+              "value": "1",
+              "target": "",
+              "scaling": {}
+            }
+          ]
+        },
+        "description": {
+          "chatFlavor": "Move up to your speed and cast a Divination spell or a single-target healing spell (Reaction, Action, or Bonus Action casting time).",
+          "value": ""
+        },
+        "duration": {
+          "units": "inst",
+          "value": "",
+          "concentration": false,
+          "override": false,
+          "expiry": null
+        },
+        "effects": [],
+        "range": {
+          "override": false,
+          "units": "self",
+          "value": "",
+          "special": ""
+        },
+        "target": {
+          "template": {
+            "contiguous": false,
+            "units": "ft",
+            "type": "",
+            "stationary": false
+          },
+          "affects": {
+            "choice": false,
+            "count": "",
+            "type": "self",
+            "special": ""
+          },
+          "override": false,
+          "prompt": false
+        },
+        "uses": {
+          "spent": 0,
+          "recovery": [],
+          "max": ""
+        },
+        "roll": {
+          "prompt": false,
+          "visible": false,
+          "name": "",
+          "formula": ""
+        },
+        "behaviors": [],
+        "flags": {
+          "ood-dragon-knight": {
+            "prActivityRole": "pr-flash-of-foresight"
+          }
+        },
+        "visibility": {
+          "level": {
+            "min": null,
+            "max": null
+          },
+          "identifier": "",
+          "requireAttunement": false,
+          "requireIdentification": false,
+          "requireMagic": false
+        }
+      }
+    },
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": "PrDoFldFeats0002",
+  "sort": 400000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

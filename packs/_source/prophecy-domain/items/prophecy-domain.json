@@ -1,0 +1,272 @@
+{
+  "_id": "PrDoSubclsCler01",
+  "_key": "!items!PrDoSubclsCler01",
+  "name": "Prophecy Domain",
+  "type": "subclass",
+  "img": "icons/magic/perception/eye-ringed-glow-angry-teal.webp",
+  "system": {
+    "description": {
+      "value": "<p>The Prophecy domain focuses on foretelling danger and preventing harmful outcomes. Clerics of this domain are also known as \"oracles.\" Oracles pay special attention to dreams, intuitive thoughts, and hallucinatory visions. They are widely believed to be capable of predicting the future, though their visions are often misinterpreted. They live by the phrase, \"know thyself.\"</p><p>Oracles often carry special varieties of incense and holy water with them. The holy water may be boiled to produce vapors, which the oracle inhales in order to enter a trance-like state. During such a trance, the oracle thrashes and wails as they experience flashes of divine insight. They often employ scribes to write down their words, so that they may be recalled later.</p><blockquote><p>\"Through divine sight, we glimpse the fragile threads of fate, ever weaving the future's uncertain tapestry.\"</p><p>— Chondrus, Priest of Lutheria</p></blockquote><hr /><h3>Subclass Features</h3><ul><li><strong>Level 3:</strong> @UUID[Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatDomSpl03]{Prophecy Domain Spells}, @UUID[Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatBlesFr03]{Blessing of Foresight}, and @UUID[Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatProTrn03]{Channel Divinity: Prophetic Trance}</li><li><strong>Level 6:</strong> @UUID[Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatVisDng06]{Visions of Danger}</li><li><strong>Level 17:</strong> @UUID[Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatPrfFrs17]{Perfect Foresight}</li></ul>",
+      "chat": ""
+    },
+    "identifier": "prophecy",
+    "classIdentifier": "cleric",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "242",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "spellcasting": {
+      "progression": "none",
+      "ability": "",
+      "preparation": {
+        "formula": ""
+      }
+    },
+    "advancement": {
+      "PrDoAdvGrantLv03": {
+        "_id": "PrDoAdvGrantLv03",
+        "type": "ItemGrant",
+        "level": 3,
+        "name": "Prophecy Domain Features",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatDomSpl03",
+              "optional": false,
+              "sort": 0
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatBlesFr03",
+              "optional": false,
+              "sort": 1
+            },
+            {
+              "uuid": "Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatProTrn03",
+              "optional": false,
+              "sort": 2
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      },
+      "PrDoAdvSpellLv03": {
+        "_id": "PrDoAdvSpellLv03",
+        "type": "ItemGrant",
+        "level": 3,
+        "name": "Prophecy Domain Spells",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplAugury0000",
+              "optional": false,
+              "sort": 0
+            },
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplBless00000",
+              "optional": false,
+              "sort": 1
+            },
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplIdentify00",
+              "optional": false,
+              "sort": 2
+            },
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplLesserRest",
+              "optional": false,
+              "sort": 3
+            }
+          ],
+          "optional": false,
+          "spell": {
+            "ability": [],
+            "uses": {
+              "max": "",
+              "per": "",
+              "requireSlot": false
+            },
+            "method": "spell",
+            "prepared": 2
+          },
+          "sorting": "m"
+        }
+      },
+      "PrDoAdvSpellLv05": {
+        "_id": "PrDoAdvSpellLv05",
+        "type": "ItemGrant",
+        "level": 5,
+        "name": "Prophecy Domain Spells",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplBeaconofHo",
+              "optional": false,
+              "sort": 0
+            },
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplClairvoyan",
+              "optional": false,
+              "sort": 1
+            }
+          ],
+          "optional": false,
+          "spell": {
+            "ability": [],
+            "uses": {
+              "max": "",
+              "per": "",
+              "requireSlot": false
+            },
+            "method": "spell",
+            "prepared": 2
+          },
+          "sorting": "m"
+        }
+      },
+      "PrDoAdvGrantLv06": {
+        "_id": "PrDoAdvGrantLv06",
+        "type": "ItemGrant",
+        "level": 6,
+        "name": "Visions of Danger",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatVisDng06",
+              "optional": false,
+              "sort": 0
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      },
+      "PrDoAdvSpellLv07": {
+        "_id": "PrDoAdvSpellLv07",
+        "type": "ItemGrant",
+        "level": 7,
+        "name": "Prophecy Domain Spells",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplDeathWard0",
+              "optional": false,
+              "sort": 0
+            },
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplDivination",
+              "optional": false,
+              "sort": 1
+            }
+          ],
+          "optional": false,
+          "spell": {
+            "ability": [],
+            "uses": {
+              "max": "",
+              "per": "",
+              "requireSlot": false
+            },
+            "method": "spell",
+            "prepared": 2
+          },
+          "sorting": "m"
+        }
+      },
+      "PrDoAdvSpellLv09": {
+        "_id": "PrDoAdvSpellLv09",
+        "type": "ItemGrant",
+        "level": 9,
+        "name": "Prophecy Domain Spells",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplRarysTelep",
+              "optional": false,
+              "sort": 0
+            },
+            {
+              "uuid": "Compendium.dnd5e.spells24.Item.phbsplScrying000",
+              "optional": false,
+              "sort": 1
+            }
+          ],
+          "optional": false,
+          "spell": {
+            "ability": [],
+            "uses": {
+              "max": "",
+              "per": "",
+              "requireSlot": false
+            },
+            "method": "spell",
+            "prepared": 2
+          },
+          "sorting": "m"
+        }
+      },
+      "PrDoAdvGrantLv17": {
+        "_id": "PrDoAdvGrantLv17",
+        "type": "ItemGrant",
+        "level": 17,
+        "name": "Perfect Foresight",
+        "hint": "",
+        "flags": {},
+        "value": {},
+        "configuration": {
+          "items": [
+            {
+              "uuid": "Compendium.ood-dragon-knight.prophecy-domain-items.Item.PrDoFeatPrfFrs17",
+              "optional": false,
+              "sort": 0
+            }
+          ],
+          "optional": false,
+          "spell": null,
+          "sorting": "m"
+        }
+      }
+    }
+  },
+  "effects": [],
+  "folder": "PrDoFldSubcls001",
+  "sort": 0,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

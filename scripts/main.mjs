@@ -26,6 +26,9 @@ import * as epVerses from "./epic-poetry/epic-verses.mjs";
 import * as epInspirational from "./epic-poetry/inspirational-verses.mjs";
 import * as epPoeticEnd from "./epic-poetry/poetic-end.mjs";
 
+import * as prConstants from "./prophecy-domain/constants.mjs";
+import * as prAutomations from "./prophecy-domain/automations.mjs";
+
 const { EP_SETTINGS, isEpicPoetryBard } = epConstants;
 
 function rerenderOpenEpicPoetrySheets() {
@@ -111,6 +114,10 @@ export function createModuleApi() {
       ...epInspirational,
       ...epPoeticEnd,
     },
+    prophecyDomain: {
+      ...prConstants,
+      ...prAutomations,
+    },
   };
 }
 
@@ -148,6 +155,8 @@ export function initializeModule() {
   epInspirational.registerInspirationalVerses();
   epPoeticEnd.registerPoeticEnd();
 
+  prAutomations.registerProphecyDomain();
+
   attachModuleApi();
 }
 
@@ -157,7 +166,7 @@ export function initializeModule() {
 export function onReady() {
   attachModuleApi();
   refreshAllDragonKnights();
-  console.info(`${MODULE_ID} | Dragon Knight & College of Epic Poetry module ready.`);
+  console.info(`${MODULE_ID} | Dragon Knight, College of Epic Poetry & Prophecy Domain module ready.`);
 }
 
 if (typeof globalThis.Hooks !== "undefined") {
