@@ -39,6 +39,7 @@ jobs:
             packs/dragon-knight-actors \
             packs/epic-poetry-items \
             packs/epic-poetry-journals \
+            packs/prophecy-domain-items \
             -x 'packs/*/LOCK' 'packs/*/LOG' 'packs/*/LOG.old'
 
       - name: Create GitHub Release with module.json and module.zip
@@ -50,11 +51,12 @@ jobs:
             --title "${TAG} — Odyssey of the Dragonlords: Subclasses (Foundry v14 / dnd5e 2024)" \
             --notes "## Odyssey of the Dragonlords: Subclasses (${TAG})
 
-          Foundry VTT **v14** / \`dnd5e\` **6.x (2024 ruleset)** module implementing the **Dragon Knight** (Fighter) and **College of Epic Poetry** (Bard) subclasses.
+          Foundry VTT **v14** / \`dnd5e\` **6.x (2024 ruleset)** module implementing the **Dragon Knight** (Fighter), **College of Epic Poetry** (Bard), and **Prophecy Domain** (Cleric) subclasses.
 
           ### Included Content
           - **Dragon Knight (Fighter):** Compendium packs with the \`Dragon Knight\` subclass (Levels 3, 7, 10, 15, 18), all 7 core features, all 7 **Mounted Techniques**, the **Young Zephyr Drake** NPC Actor, Character Sheet v2 Tamed Steed panel, and player-permission automations.
           - **College of Epic Poetry (Bard):** Compendium packs with the \`College of Epic Poetry\` subclass (Levels 3, 6, 14), Epic Verses, Armored Poet, Inspirational Verses, Poetic End, Epic Poetry Reference Journal, Epic Verses tracker widget, Inspiration picker, Poetic End restoration dialog, and Poetry Chronicle.
+          - **Prophecy Domain (Cleric):** Compendium pack with the \`Prophecy Domain\` subclass (Levels 3, 6, 17), always-prepared Domain Spells (Levels 3, 5, 7, 9), Blessing of Foresight Temp HP prompt, Channel Divinity: Prophetic Trance level-aware Reaction workflow, Visions of Danger, and Perfect Foresight senses & free-reaction tracking.
 
           ### Installation (Manifest URL)
           \`\`\`

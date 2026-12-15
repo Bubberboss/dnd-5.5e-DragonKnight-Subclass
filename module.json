@@ -1,8 +1,8 @@
 {
   "id": "ood-dragon-knight",
   "title": "Odyssey of the Dragonlords: Subclasses",
-  "description": "Adds the Dragon Knight (Fighter) and College of Epic Poetry (Bard) subclasses from Odyssey of the Dragonlords (5.5e / 2024 rules), including the Tamed Steed system, Epic Verses & Inspirational Verses tracker, Poetic End, and Poetry Chronicle for Foundry VTT v14 and dnd5e.",
-  "version": "1.1.0",
+  "description": "Adds the Dragon Knight (Fighter), College of Epic Poetry (Bard), and Prophecy Domain (Cleric) subclasses from Odyssey of the Dragonlords (5.5e / 2024 rules), including the Tamed Steed system, Epic Verses & Inspirational Verses tracker, Poetic End, Poetry Chronicle, Blessing of Foresight, and Prophetic Trance automations for Foundry VTT v14 and dnd5e.",
+  "version": "1.2.0",
   "authors": [
     {
       "name": "Bubberboss",
@@ -135,5 +135,5 @@
   ],
   "url": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass",
   "manifest": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass/releases/latest/download/module.json",
-  "download": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass/releases/download/v1.1.0/module.zip"
+  "download": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass/releases/download/v1.2.0/module.zip"
 }
