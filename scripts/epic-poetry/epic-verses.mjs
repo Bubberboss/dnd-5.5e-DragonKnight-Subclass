@@ -851,7 +851,7 @@ async function rollBardicInspirationDie(bardActor) {
   return { formula, total, roll: null };
 }
 
-async function createVerseOutcomeMessage(bardActor, bodyText, cardFlags = {}) {
+async function createVerseOutcomeMessage(bardActor, bodyText, cardFlags = {}, actionsHtml = "") {
   const ChatMessageCls = globalThis.ChatMessage;
   if (!ChatMessageCls || typeof ChatMessageCls.create !== "function") return null;
 
@@ -860,12 +860,16 @@ async function createVerseOutcomeMessage(bardActor, bodyText, cardFlags = {}) {
       ? ChatMessageCls.getSpeaker({ actor: bardActor })
       : { actor: bardActor?.id ?? null, alias: bardActor?.name ?? "" };
 
+  const actions = actionsHtml ? `  <div class="ood-ep-chat-actions">${actionsHtml}</div>` : "";
   const content = [
     `<div class="ood-ep-chat-card">`,
     `  <div class="ood-ep-chat-header"><i class="fa-solid fa-feather-pointed" aria-hidden="true"></i><span>${escapeHtml(epLocalize("OOD_EP.Tracker.Title"))}</span></div>`,
     `  <div class="ood-ep-chat-body"><p>${escapeHtml(bodyText)}</p></div>`,
+    actions,
     `</div>`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   return ChatMessageCls.create({
     speaker,
@@ -918,8 +922,7 @@ function resolveAndValidateEpicVerseTargets({
   }
 
   if (targetEntries.length === 0) {
-    globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.InvalidTargets"));
-    return { ok: false, reason: "no-targets", targetEntries };
+    return { ok: true, targetEntries };
   }
 
   if (kind === "comedy" || kind === "excellence") {
@@ -1047,35 +1050,37 @@ export async function composeEpicVerse({
     }
   }
 
-  // 4. Execute mechanical payload via socket.mjs.
+  // 4. Execute mechanical payload via socket.mjs (when targets were selected).
   const effectIds = [];
-  if (kind === "comedy" || kind === "excellence" || kind === "irony") {
-    const effectData = buildOneShotEffectData({
-      kind,
-      bardActor,
-      penalty: resolvedPenalty,
-    });
-    for (const entry of targetEntries) {
-      const res = await applyEffectToActor({
-        targetActorUuid: entry.actor?.uuid,
-        effectData,
+  if (targetEntries.length > 0) {
+    if (kind === "comedy" || kind === "excellence" || kind === "irony") {
+      const effectData = buildOneShotEffectData({
+        kind,
+        bardActor,
+        penalty: resolvedPenalty,
       });
-      if (!res?.ok) {
-        if (effectIds.length === 0) {
-          return { ok: false, reason: res?.reason ?? "effect-failed" };
+      for (const entry of targetEntries) {
+        const res = await applyEffectToActor({
+          targetActorUuid: entry.actor?.uuid,
+          effectData,
+        });
+        if (!res?.ok) {
+          if (effectIds.length === 0) {
+            return { ok: false, reason: res?.reason ?? "effect-failed" };
+          }
+          continue;
         }
-        continue;
+        if (res.effectId) effectIds.push(res.effectId);
       }
-      if (res.effectId) effectIds.push(res.effectId);
-    }
-  } else if (kind === "tragedy") {
-    const targetActor = targetEntries[0].actor;
-    const healRes = await grantTempHpOrHeal({
-      targetActorUuid: targetActor?.uuid,
-      healAmount: resolvedHeal,
-    });
-    if (!healRes?.ok) {
-      return { ok: false, reason: healRes?.reason ?? "heal-failed" };
+    } else if (kind === "tragedy") {
+      const targetActor = targetEntries[0].actor;
+      const healRes = await grantTempHpOrHeal({
+        targetActorUuid: targetActor?.uuid,
+        healAmount: resolvedHeal,
+      });
+      if (!healRes?.ok) {
+        return { ok: false, reason: healRes?.reason ?? "heal-failed" };
+      }
     }
   }
 
@@ -1091,39 +1096,54 @@ export async function composeEpicVerse({
     promptChronicleEntryIfEnabled(bardActor, { verseNumber, verseType: kindLabel }),
   ).catch(() => {});
 
-  // 6. Post chat summary.
+  // 6. Post chat summary (with an Apply button when composed without pre-selected targets).
+  const hasTargets = targetEntries.length > 0;
   const targetNames = targetEntries.map((e) => e.actor?.name ?? "").filter(Boolean).join(", ");
   let summaryText = "";
   if (kind === "comedy") {
-    summaryText = epLocalize("OOD_EP.Chat.ComedyApplied", {
-      bard: bardActor.name ?? "",
-      target: targetNames,
-    });
+    summaryText = epLocalize(
+      hasTargets ? "OOD_EP.Chat.ComedyApplied" : "OOD_EP.Chat.ComedyComposed",
+      { bard: bardActor.name ?? "", target: targetNames },
+    );
   } else if (kind === "excellence") {
-    summaryText = epLocalize("OOD_EP.Chat.ExcellenceApplied", {
-      bard: bardActor.name ?? "",
-      target: targetNames,
-    });
+    summaryText = epLocalize(
+      hasTargets ? "OOD_EP.Chat.ExcellenceApplied" : "OOD_EP.Chat.ExcellenceComposed",
+      { bard: bardActor.name ?? "", target: targetNames },
+    );
   } else if (kind === "irony") {
-    summaryText = epLocalize("OOD_EP.Chat.IronyApplied", {
-      bard: bardActor.name ?? "",
-      target: targetNames,
-      penalty: resolvedPenalty,
-    });
+    summaryText = epLocalize(
+      hasTargets ? "OOD_EP.Chat.IronyApplied" : "OOD_EP.Chat.IronyComposed",
+      { bard: bardActor.name ?? "", target: targetNames, penalty: resolvedPenalty },
+    );
   } else {
-    summaryText = epLocalize("OOD_EP.Chat.TragedyHealed", {
-      bard: bardActor.name ?? "",
-      target: targetNames,
-      amount: resolvedHeal,
-    });
+    summaryText = epLocalize(
+      hasTargets ? "OOD_EP.Chat.TragedyHealed" : "OOD_EP.Chat.TragedyComposed",
+      { bard: bardActor.name ?? "", target: targetNames, amount: resolvedHeal },
+    );
   }
 
-  await createVerseOutcomeMessage(bardActor, summaryText, {
-    type: `verse-${kind}`,
-    bardUuid: bardActor.uuid ?? null,
-    verseNumber,
-    within5Ft,
-  });
+  const actionsHtml = !hasTargets
+    ? `<button type="button" class="ood-ep-chat-btn" data-ood-ep-action="apply-verse-effect"><i class="fa-solid ${kind === "tragedy" ? "fa-heart" : "fa-sparkles"}" aria-hidden="true"></i> ${escapeHtml(
+        kind === "tragedy"
+          ? epLocalize("OOD_EP.Chat.ApplyHealingBtn", { amount: resolvedHeal })
+          : epLocalize("OOD_EP.Chat.ApplyEffectBtn"),
+      )}</button>`
+    : "";
+
+  await createVerseOutcomeMessage(
+    bardActor,
+    summaryText,
+    {
+      type: `verse-${kind}`,
+      kind,
+      bardUuid: bardActor.uuid ?? null,
+      verseNumber,
+      within5Ft,
+      ...(resolvedPenalty !== null ? { penalty: resolvedPenalty } : {}),
+      ...(resolvedHeal !== null ? { healAmount: resolvedHeal } : {}),
+    },
+    actionsHtml,
+  );
 
   return {
     ok: true,
@@ -1753,6 +1773,46 @@ export function onEpicVersesRenderChatMessageHTML(message, html) {
       } catch (err) {
         button.disabled = false;
         throw err;
+      }
+    });
+  }
+
+  for (const button of root.querySelectorAll('[data-ood-ep-action="apply-verse-effect"]')) {
+    if (button.dataset?.oodEpBound === "true") continue;
+    if (button.dataset) button.dataset.oodEpBound = "true";
+
+    button.addEventListener("click", async (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+
+      const kind = cardFlags.kind;
+      if (!EPIC_VERSE_KINDS.has(kind)) return;
+
+      const controlled = iterateCollection(globalThis.canvas?.tokens?.controlled);
+      const entries = resolveTargetEntries(controlled.length > 0 ? controlled : undefined);
+      const isGM = globalThis.game?.user?.isGM === true;
+      const allowed = entries.filter(({ actor }) => isGM || actor.isOwner !== false);
+      if (allowed.length === 0) {
+        globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.SelectTokenToApply"));
+        return;
+      }
+
+      const bardActor = resolveUuidSync(cardFlags.bardUuid);
+      if (kind === "tragedy") {
+        const healAmount = Number(cardFlags.healAmount);
+        if (!Number.isFinite(healAmount) || healAmount <= 0) return;
+        for (const { actor } of allowed) {
+          await grantTempHpOrHeal({ targetActorUuid: actor.uuid, healAmount });
+        }
+      } else {
+        const effectData = buildOneShotEffectData({
+          kind,
+          bardActor,
+          penalty: cardFlags.penalty ?? null,
+        });
+        for (const { actor } of allowed) {
+          await applyEffectToActor({ targetActorUuid: actor.uuid, effectData });
+        }
       }
     });
   }

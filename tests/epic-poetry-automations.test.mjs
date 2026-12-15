@@ -55,6 +55,7 @@ import {
   onIngenuityPreRollSavingThrow,
   onInspirationalPostUseActivity,
   onInspirationalPreRollFormula,
+  onInspirationalPreUseActivity,
   onInspirationalRenderChatMessageHTML,
   onInspirationalRollFormula,
   onPowerPreRollAttack,
@@ -1131,10 +1132,10 @@ test("Epic Poetry Lv 3 regression: Tragedy subsequentActions=false, rollSavingTh
     env.addCanvasToken(ally, { id: "regTokAlly", x: 100, y: 0 });
 
     // 1. Dismissing Armored Poet DialogV2.confirm (null) cancels composeEpicVerse cleanly,
-    //    and preUseActivity blocks when no targets are selected
+    //    and preUseActivity allows targetless activation
     const excelAct = bard.items.get("itmEpicVerses001").system.activities.get("actExcellence001");
     env.game.user.targets = new Set();
-    assert.equal(onEpicVersesPreUseActivity(excelAct, {}), false, "preUseActivity must block with no targets");
+    assert.equal(onEpicVersesPreUseActivity(excelAct, {}), undefined, "preUseActivity must allow activation with no targets");
 
     const noTokenAlly = env.addActor(makeAlly({ id: "regNoTokAlly0001", name: "Odysseus" }));
     const spentBefore = bard.items.get("itmBI00000000001").system.uses.spent;
@@ -1530,12 +1531,12 @@ test("Epic Poetry second-audit regression: single BI Irony button, valid picker 
     onPowerPreRollAttack(emptyCritCfg);
     assert.equal(emptyCritCfg.rolls[0].options.criticalSuccess, 19);
 
-    // 4. Comedy preUseActivity rejects triggerActor-only with zero targets (only Tragedy falls back)
+    // 4. Comedy preUseActivity allows targetless activation (effects can be applied from chat)
     const comedyAct = bard.items.get("itmEpicVerses001").system.activities.get("actComedy0000001");
     assert.equal(
       onEpicVersesPreUseActivity(comedyAct, { triggerActor: foe }),
-      false,
-      "Comedy must require real targets even if triggerActor is provided"
+      undefined,
+      "Comedy must allow activation without pre-selected targets"
     );
 
     // 5. Missing DialogV2.confirm falls back to spending 1 BI (does not silently cancel)
@@ -2036,4 +2037,127 @@ test("Final sweep regressions: picker locked-tier guard, preUseActivity target c
     env.cleanup();
   }
 });
+
+test("Epic Poetry: targetless Bardic Inspiration & Epic Verses allow activation and apply effects from chat respecting permissions", async () => {
+  const env = createFoundryEnvironment({ isGM: false, userId: "player1" });
+  try {
+    registerEpicPoetrySocket();
+    registerEpicVerses();
+    registerInspirationalVerses();
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.ENFORCE_VERSE_THRESHOLDS, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.AUTO_ARMORED_POET_RANGE_CHECK, { default: true });
+    env.game.settings.register(MODULE_ID, EP_SETTINGS.PROMPT_POETRY_CHRONICLE, { default: false });
+
+    const bard = env.addActor(
+      makeBard({ id: "epNoTgtBard00001", level: 6, cha: 18, biMax: 4, biSpent: 0, verseCount: 0 })
+    );
+    const ownedAlly = env.addActor(makeAlly({ id: "epNoTgtAlly00001", name: "Jason", hp: 0, maxHp: 25, isOwner: true }));
+    const unownedNpc = env.addActor({
+      _id: "epNoTgtFoe000001",
+      name: "Harpy",
+      type: "npc",
+      isOwner: false,
+      system: { attributes: { hp: { value: 20, max: 20, temp: 0 } } },
+    });
+
+    const ownedTok = env.addCanvasToken(ownedAlly, { id: "tokNoTgtAlly", x: 100, y: 0 });
+    const unownedTok = env.addCanvasToken(unownedNpc, { id: "tokNoTgtFoe", x: 200, y: 0 });
+    env.game.user.targets = new Set();
+    env.canvas.tokens.controlled = [];
+
+    // 1. Bardic Inspiration (Inspirational Verses) works with no target and posts Apply button
+    const inspireAct = bard.items.get("itmBI00000000001").system.activities.get("actInspire000001");
+    assert.equal(onInspirationalPreUseActivity(inspireAct), undefined);
+
+    env.DialogV2.queueResult({ verseKey: "vigor", damageType: "cold" });
+    const biRes = await onInspirationalPostUseActivity(inspireAct, {}, {});
+    assert.equal(biRes.ok, true);
+    assert.equal(biRes.pendingApply, true);
+    assert.ok(biRes.message.content.includes('data-ood-ep-action="apply-inspirational-verse"'));
+
+    const clickBtn = (btn) =>
+      btn.listeners.get("click")[0]({ preventDefault() {}, stopPropagation() {} });
+
+    const biRoot = new MockElement("div");
+    const biBtn = new MockElement("button", {
+      "data-ood-ep-action": "apply-inspirational-verse",
+    });
+    biRoot.appendChild(biBtn);
+    onInspirationalRenderChatMessageHTML(biRes.message, biRoot);
+
+    // Clicking Apply with no controlled/targeted token warns and applies nothing
+    await clickBtn(biBtn);
+    assert.equal(ownedAlly.effects.size, 0);
+
+    // Non-GM selecting unowned token cannot apply
+    env.canvas.tokens.controlled = [unownedTok];
+    await clickBtn(biBtn);
+    assert.equal(unownedNpc.effects.size, 0);
+
+    // Owner selecting owned ally applies Vigor effect + floor(6/2) = 3 Temp HP
+    env.canvas.tokens.controlled = [ownedTok];
+    await clickBtn(biBtn);
+    assert.equal(ownedAlly.effects.size, 1);
+    assert.equal(ownedAlly.system.attributes.hp.temp, 3);
+
+    // 2. Epic Verses (Comedy) works with no target and applies via chat Apply button
+    env.canvas.tokens.controlled = [];
+    env.DialogV2.queueResult(false); // manual Armored Poet check -> not within 5 ft (spends 1 BI)
+    const comedyRes = await composeEpicVerse({ bardActor: bard, kind: "comedy" });
+    assert.equal(comedyRes.ok, true);
+    assert.equal(getVerseCount(bard), 1);
+    assert.equal(bard.items.get("itmBI00000000001").system.uses.spent, 1);
+
+    const comedyMsg = env.messages[env.messages.length - 1];
+    assert.ok(comedyMsg.content.includes('data-ood-ep-action="apply-verse-effect"'));
+
+    const comedyRoot = new MockElement("div");
+    const comedyBtn = new MockElement("button", {
+      "data-ood-ep-action": "apply-verse-effect",
+    });
+    comedyRoot.appendChild(comedyBtn);
+    onEpicVersesRenderChatMessageHTML(comedyMsg, comedyRoot);
+
+    // Non-GM cannot apply to unowned NPC
+    env.canvas.tokens.controlled = [unownedTok];
+    await clickBtn(comedyBtn);
+    assert.equal(unownedNpc.effects.size, 0);
+
+    // GM can apply to unowned NPC
+    env.game.user.isGM = true;
+    await clickBtn(comedyBtn);
+    assert.equal(unownedNpc.effects.size, 1);
+    assert.equal(
+      unownedNpc.effects.values().next().value.getFlag(MODULE_ID, EP_FLAGS.ONE_SHOT_EFFECT)?.kind,
+      "comedy"
+    );
+
+    // 3. Epic Verses (Tragedy) works with no target and heals via chat Apply button
+    env.game.user.isGM = false;
+    env.canvas.tokens.controlled = [];
+    env.DialogV2.queueResult(true); // manual Armored Poet check -> within 5 ft (free)
+    env.Roll.queueResult(5);
+    const tragedyRes = await composeEpicVerse({ bardActor: bard, kind: "tragedy", targets: [] });
+    assert.equal(tragedyRes.ok, true);
+    assert.equal(tragedyRes.healAmount, 5);
+    assert.equal(ownedAlly.system.attributes.hp.value, 0);
+
+    const tragedyMsg = env.messages[env.messages.length - 1];
+    assert.ok(tragedyMsg.content.includes('data-ood-ep-action="apply-verse-effect"'));
+
+    const tragedyRoot = new MockElement("div");
+    const tragedyBtn = new MockElement("button", {
+      "data-ood-ep-action": "apply-verse-effect",
+    });
+    tragedyRoot.appendChild(tragedyBtn);
+    onEpicVersesRenderChatMessageHTML(tragedyMsg, tragedyRoot);
+
+    env.canvas.tokens.controlled = [ownedTok];
+    await clickBtn(tragedyBtn);
+    assert.equal(ownedAlly.system.attributes.hp.value, 5);
+  } finally {
+    env.cleanup();
+  }
+});
+
 

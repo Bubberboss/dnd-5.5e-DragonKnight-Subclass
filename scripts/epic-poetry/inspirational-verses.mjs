@@ -43,6 +43,7 @@ const CHAT_ACTIONS = Object.freeze({
   ROLL_EXPEND_BI: "roll-expend-bi",
   POWER_REROLL: "power-reroll",
   COMPOSE_IRONY_FROM_BI: "compose-irony-from-bi",
+  APPLY_VERSE: "apply-inspirational-verse",
 });
 
 /* -------------------------------------------------------------------------- */
@@ -124,6 +125,22 @@ function getFirstUserTargetActor() {
   const first = targets[0];
   if (!first) return null;
   return first.actor ?? (first.documentName === "Actor" ? first : null) ?? null;
+}
+
+function getSelectedOrTargetedActors() {
+  const controlled = iterateCollection(globalThis.canvas?.tokens?.controlled);
+  const rawList = controlled.length > 0 ? controlled : iterateCollection(globalThis.game?.user?.targets);
+  const actors = [];
+  const seen = new Set();
+  for (const entry of rawList) {
+    const actor = entry?.actor ?? (entry?.documentName === "Actor" ? entry : null);
+    if (!actor) continue;
+    const key = actor.uuid ?? actor.id ?? actor;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    actors.push(actor);
+  }
+  return actors;
 }
 
 function hasInspirationalVersesFeature(actor) {
@@ -1290,16 +1307,7 @@ export async function onInspirationalRollFormula(_rolls, data = {}) {
   });
 }
 
-export function onInspirationalPreUseActivity(activity) {
-  if (!isConferBardicInspirationActivity(activity)) return undefined;
-  const bardActor = resolveActivityActor(activity);
-  if (!hasInspirationalVersesFeature(bardActor)) return undefined;
-
-  const targetActor = getFirstUserTargetActor();
-  if (!targetActor) {
-    globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Picker.NoTargetWarning"));
-    return false;
-  }
+export function onInspirationalPreUseActivity() {
   return undefined;
 }
 
@@ -1310,16 +1318,49 @@ export async function onInspirationalPostUseActivity(activity, usageConfig, resu
   if (!hasInspirationalVersesFeature(bardActor)) return null;
 
   const targetActor = options?.targetActor ?? getFirstUserTargetActor();
-  if (!targetActor) {
-    globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Picker.NoTargetWarning"));
-    await refundBardicInspirationConsumption(activity, usageConfig, results, bardActor);
-    return { ok: false, reason: "no-target" };
-  }
-
   const picked = await promptInspirationalVersePicker(bardActor, targetActor);
   if (!picked) {
     await refundBardicInspirationConsumption(activity, usageConfig, results, bardActor);
     return { ok: false, reason: "cancelled" };
+  }
+
+  if (!targetActor) {
+    const verseDef = INSPIRATIONAL_VERSES.find((v) => v.key === picked.verseKey);
+    const verseLabel = verseDef ? epLocalize(verseDef.labelKey) : picked.verseKey;
+    const summary = verseDef ? epLocalize(verseDef.summaryKey) : "";
+    const detailLines = [`<p>${escapeHtml(summary)}</p>`];
+    if (picked.verseKey === "vigor") {
+      const chosenDmg = picked.damageType || EP_DAMAGE_TYPES[0];
+      const tempHp = Math.floor(getBardLevel(bardActor) / 2);
+      detailLines.push(
+        `<p><em>${escapeHtml(epLocalize("OOD_EP.Picker.DamageTypeLabel"))}: ${escapeHtml(chosenDmg)}${tempHp > 0 ? ` (+${tempHp} Temp HP)` : ""}</em></p>`,
+      );
+    }
+    const applyLabel = epLocalize("OOD_EP.Chat.ApplyEffectBtn");
+    const message = await createChatMessage({
+      actor: bardActor,
+      content: buildChatCardHtml({
+        title: epLocalize("OOD_EP.Chat.InspiredCardTitle", { verse: verseLabel }),
+        bodyHtml: detailLines.join("\n"),
+        actionsHtml: `<button type="button" class="ood-ep-chat-btn" data-ood-ep-action="${CHAT_ACTIONS.APPLY_VERSE}"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> ${escapeHtml(applyLabel)}</button>`,
+      }),
+      flags: {
+        [EP_FLAGS.CHAT_CARD]: {
+          type: "inspirational-verse-pending",
+          bardUuid: bardActor.uuid ?? null,
+          verseKey: picked.verseKey,
+          damageType: picked.damageType ?? null,
+          dieFormula: getBardInspirationDie(bardActor),
+        },
+      },
+    });
+    return {
+      ok: true,
+      pendingApply: true,
+      verseKey: picked.verseKey,
+      damageType: picked.damageType ?? null,
+      message,
+    };
   }
 
   const applyRes = await applyInspirationalVerse({
@@ -1375,7 +1416,8 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
     if (
       action !== CHAT_ACTIONS.ROLL_EXPEND_BI &&
       action !== CHAT_ACTIONS.POWER_REROLL &&
-      action !== CHAT_ACTIONS.COMPOSE_IRONY_FROM_BI
+      action !== CHAT_ACTIONS.COMPOSE_IRONY_FROM_BI &&
+      action !== CHAT_ACTIONS.APPLY_VERSE
     ) {
       continue;
     }
@@ -1402,6 +1444,25 @@ export function onInspirationalRenderChatMessageHTML(message, html) {
       event?.stopPropagation?.();
       if (readFlag(message, EP_FLAGS.CHAT_CARD)?.used === true) {
         button.disabled = true;
+        return;
+      }
+      if (action === CHAT_ACTIONS.APPLY_VERSE) {
+        const bard = resolveUuidSync(cardFlags.bardUuid);
+        if (!bard) return;
+        const isGM = globalThis.game?.user?.isGM === true;
+        const allowed = getSelectedOrTargetedActors().filter((a) => isGM || a.isOwner !== false);
+        if (allowed.length === 0) {
+          globalThis.ui?.notifications?.warn?.(epLocalize("OOD_EP.Chat.SelectTokenToApply"));
+          return;
+        }
+        for (const target of allowed) {
+          await applyInspirationalVerse({
+            bardActor: bard,
+            targetActor: target,
+            verseKey: cardFlags.verseKey,
+            damageType: cardFlags.damageType ?? null,
+          });
+        }
         return;
       }
       if (action === CHAT_ACTIONS.ROLL_EXPEND_BI) {
