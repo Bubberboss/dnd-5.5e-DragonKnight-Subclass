@@ -244,5 +244,41 @@
       "ChronicleCreated": "Created Poetry Chronicle journal for {name}.",
       "InvalidVerseValue": "Epic Verse count must be a non-negative whole number."
     }
+  },
+  "OOD_PR": {
+    "Common": {
+      "Cancel": "Cancel"
+    },
+    "Blessing": {
+      "Title": "Blessing of Foresight",
+      "Prompt": "You cast {spell} using a spell slot. Grant {temp} Temporary Hit Points to {target}?",
+      "Apply": "Grant {temp} Temp HP to {target}",
+      "AppliedChat": "{target} gains {temp} Temporary Hit Points.",
+      "ManualApplyChat": "{target} can gain {temp} Temporary Hit Points (apply via their owner or GM).",
+      "WhisperFallback": "You may grant {temp} Temporary Hit Points to {target} (or any visible creature)."
+    },
+    "Trance": {
+      "Title": "Prophetic Trance",
+      "ReactionTitle": "Prophetic Trance — Reaction",
+      "ReactionPrompt": "Choose the Prophetic Trance effect to impose on the D20 Test (visible creature within 60 ft.):",
+      "NotActiveWarn": "You are not currently in a Prophetic Trance.",
+      "Option": {
+        "Set10": "Treat d20 roll as 10",
+        "RerollHigh": "Reroll d20 (use higher)",
+        "Add1d4": "Add 1d4 to D20 Test",
+        "RerollLow": "Reroll d20 (use lower)",
+        "Sub1d4": "Subtract 1d4 from D20 Test",
+        "Set2": "Treat d20 roll as 2",
+        "Set19": "Treat d20 roll as 19",
+        "Add1d10": "Add 1d10 to D20 Test"
+      },
+      "ChatResult": "{actor} used Prophetic Trance: {effect}.",
+      "ChatRollResult": "{actor} used Prophetic Trance: {effect} ({formula} = {total}).",
+      "EndPromptTitle": "Prophetic Trance — Continue?",
+      "EndPromptBody": "Your Prophetic Trance ends unless you choose to gain 1 level of Exhaustion.",
+      "EndButton": "End Prophetic Trance",
+      "ExhaustionButton": "Gain 1 Level of Exhaustion",
+      "ExhaustionChat": "{actor} gained 1 level of Exhaustion (now Exhaustion {exhaustion}) to continue Prophetic Trance."
+    }
   }
 }

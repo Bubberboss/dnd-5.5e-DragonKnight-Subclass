@@ -111,6 +111,26 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       }
+    },
+    {
+      "name": "prophecy-domain-items",
+      "label": "Prophecy Domain (Items)",
+      "path": "packs/prophecy-domain-items",
+      "type": "Item",
+      "system": "dnd5e",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      },
+      "flags": {
+        "dnd5e": {
+          "rulesVersion": "modern",
+          "types": [
+            "subclass",
+            "feat"
+          ]
+        }
+      }
     }
   ],
   "url": "https://github.com/Bubberboss/dnd-5.5e-DragonKnight-Subclass",

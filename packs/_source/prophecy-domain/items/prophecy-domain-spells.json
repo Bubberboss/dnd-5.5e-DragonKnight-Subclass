@@ -1,0 +1,59 @@
+{
+  "_id": "PrDoFeatDomSpl03",
+  "_key": "!items!PrDoFeatDomSpl03",
+  "name": "Prophecy Domain Spells",
+  "type": "feat",
+  "img": "icons/sundries/scrolls/scroll-bound-blue-white.webp",
+  "system": {
+    "description": {
+      "value": "<p>Your power as an oracle gives you access to certain spells. When you reach a Cleric level specified in the Prophecy Domain Spells table, you thereafter always have the listed spells prepared.</p><table><thead><tr><th>Cleric Level</th><th>Prepared Spells</th></tr></thead><tbody><tr><td>3</td><td>@UUID[Compendium.dnd5e.spells24.Item.phbsplAugury0000]{Augury}, @UUID[Compendium.dnd5e.spells24.Item.phbsplBless00000]{Bless}, @UUID[Compendium.dnd5e.spells24.Item.phbsplIdentify00]{Identify}, @UUID[Compendium.dnd5e.spells24.Item.phbsplLesserRest]{Lesser Restoration}</td></tr><tr><td>5</td><td>@UUID[Compendium.dnd5e.spells24.Item.phbsplBeaconofHo]{Beacon of Hope}, @UUID[Compendium.dnd5e.spells24.Item.phbsplClairvoyan]{Clairvoyance}</td></tr><tr><td>7</td><td>@UUID[Compendium.dnd5e.spells24.Item.phbsplDeathWard0]{Death Ward}, @UUID[Compendium.dnd5e.spells24.Item.phbsplDivination]{Divination}</td></tr><tr><td>9</td><td>@UUID[Compendium.dnd5e.spells24.Item.phbsplRarysTelep]{Telepathic Bond}, @UUID[Compendium.dnd5e.spells24.Item.phbsplScrying000]{Scrying}</td></tr></tbody></table>",
+      "chat": ""
+    },
+    "identifier": "prophecy-domain-spells",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "242",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Prophecy Domain",
+    "prerequisites": {
+      "level": 3,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {},
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": "PrDoFldFeats0002",
+  "sort": 100000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}

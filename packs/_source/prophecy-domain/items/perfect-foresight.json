@@ -1,0 +1,59 @@
+{
+  "_id": "PrDoFeatPrfFrs17",
+  "_key": "!items!PrDoFeatPrfFrs17",
+  "name": "Perfect Foresight",
+  "type": "feat",
+  "img": "icons/magic/perception/eye-ringed-glow-angry-large-teal.webp",
+  "system": {
+    "description": {
+      "value": "<p>When you use your Channel Divinity to enter a Prophetic Trance, you gain the following additional options that you can apply using your Reaction when a creature you can see within 60 feet makes a D20 Test:</p><ul><li>Treat the d20 roll as a 2.</li><li>Treat the d20 roll as a 19.</li><li>The creature rolls 1d10 and adds the result to the D20 Test.</li></ul><p>You can use your Reaction in this way a number of times equal to your Wisdom modifier. The trance ends after you use all of these uses unless you choose to gain 1 level of Exhaustion, in which case the trance continues.</p><p>Additionally, while you are in the trance:</p><ul><li>You have Darkvision out to a range of 120 feet.</li><li>You can see Invisible creatures and objects.</li></ul>",
+      "chat": ""
+    },
+    "identifier": "perfect-foresight",
+    "source": {
+      "book": "Odyssey of the Dragonlords",
+      "page": "242",
+      "custom": "",
+      "license": "",
+      "rules": "2024",
+      "revision": 1
+    },
+    "type": {
+      "value": "class",
+      "subtype": ""
+    },
+    "requirements": "Prophecy Domain",
+    "prerequisites": {
+      "level": 17,
+      "items": [],
+      "repeatable": false
+    },
+    "properties": [],
+    "uses": {
+      "max": "",
+      "spent": 0,
+      "recovery": []
+    },
+    "activities": {},
+    "advancement": {},
+    "enchant": {},
+    "crewed": false
+  },
+  "effects": [],
+  "folder": "PrDoFldFeats0002",
+  "sort": 500000,
+  "ownership": {
+    "default": 0
+  },
+  "flags": {},
+  "_stats": {
+    "duplicateSource": null,
+    "exportSource": null,
+    "coreVersion": "14.369",
+    "systemId": "dnd5e",
+    "systemVersion": "6.1.2",
+    "createdTime": 1765400000000,
+    "modifiedTime": 1765400000000,
+    "lastModifiedBy": "ooddkbuilder0000"
+  }
+}
